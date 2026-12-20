@@ -1,0 +1,8 @@
+mingw-w64-ucrt-x86_64-gstreamer 1.28.10-1
+mingw-w64-ucrt-x86_64-gst-plugins-base 1.28.10-1
+mingw-w64-ucrt-x86_64-gst-plugins-good 1.28.10-1
+mingw-w64-ucrt-x86_64-gst-plugins-bad 1.28.10-1
+mingw-w64-ucrt-x86_64-gst-libav 1.28.10-1
+mingw-w64-ucrt-x86_64-libplist 2.7.0-4
+mingw-w64-ucrt-x86_64-openssl 4.1.1-2
+UxPlay 1.73.7, dns_sd.h from mDNSResponder-2881.120.11

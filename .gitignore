@@ -1,0 +1,12 @@
+.build/
+*.log
+*.tmp
+*.pdb
+*.user
+*.dll
+*.zip
+/.vs/
+/bin/
+/obj/
+/*.exe
+/Thumbs.db

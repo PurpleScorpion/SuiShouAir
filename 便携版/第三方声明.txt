@@ -1,0 +1,9 @@
+AirPlay receiver (separate process, iPhone test build)
+* UxPlay 1.73.7 by FDH2 and contributors, GPL-3.0. Upstream source, license,
+  Windows packaging scripts and build information are provided in AirPlay 组件资料.
+  https://github.com/FDH2/UxPlay/tree/v1.73.7
+  https://github.com/mbologna/uxplay-windows/releases/tag/v1.0.3%2Bup1.73.7
+* Runtime libraries retain their own licenses. See VERSIONS.txt and AirPlay.md.
+* The Windows DNS-SD adapter air-dnssd.c is MIT licensed. Third-party code is
+  not relicensed under the application license. AirPlay is a trademark of Apple Inc.
+  This independent test build is not affiliated with or endorsed by Apple.
