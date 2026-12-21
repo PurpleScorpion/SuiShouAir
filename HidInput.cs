@@ -5,7 +5,8 @@ using System.Windows.Input;
 // Report protocol only. Report IDs live in the GATT Report Reference descriptors,
 // not in the notification payload. Mouse: buttons, dx, dy, wheel. Keyboard: 6KRO.
 internal sealed class HidInput {
-    internal const byte MouseId=1,KeyboardId=2;
+    internal const byte MouseId=1,KeyboardId=2,AbsoluteId=3;
+    internal const int Maximum=32767;
     internal static readonly byte[] Map={
         0x05,1,0x09,2,0xA1,1,0x85,MouseId,0x09,1,0xA1,0,
         0x05,9,0x19,1,0x29,3,0x15,0,0x25,1,0x95,3,0x75,1,0x81,2,
@@ -17,7 +18,13 @@ internal sealed class HidInput {
         0x95,1,0x75,8,0x81,3,
         0x95,5,0x75,1,0x05,8,0x19,1,0x29,5,0x91,2,
         0x95,1,0x75,3,0x91,3,
-        0x95,6,0x75,8,0x15,0,0x25,0x65,0x05,7,0x19,0,0x29,0x65,0x81,0,0xC0
+        0x95,6,0x75,8,0x15,0,0x25,0x65,0x05,7,0x19,0,0x29,0x65,0x81,0,0xC0,
+        // Absolute pointer. Button transitions and wheel still use MouseId.
+        0x05,1,0x09,2,0xA1,1,0x85,AbsoluteId,0x09,1,0xA1,0,
+        0x05,9,0x19,1,0x29,3,0x15,0,0x25,1,0x95,3,0x75,1,0x81,2,
+        0x95,1,0x75,5,0x81,3,
+        0x05,1,0x09,0x30,0x09,0x31,0x16,0,0,0x26,0xFF,0x7F,
+        0x75,16,0x95,2,0x81,2,0xC0,0xC0
     };
     readonly List<byte> keys=new List<byte>();
     byte modifiers,buttons;
@@ -57,6 +64,10 @@ internal sealed class HidInput {
         emit(KeyboardId,report);return true;
     }
     static byte Delta(int v){return unchecked((byte)Math.Max(-127,Math.Min(127,v)));}
+    public void Point(int x,int y){
+        if(x<0||x>Maximum||y<0||y>Maximum)throw new ArgumentOutOfRangeException();
+        emit(AbsoluteId,new byte[]{0,(byte)x,(byte)(x>>8),(byte)y,(byte)(y>>8)});
+    }
     public void Move(int x,int y){
         if(x!=0||y!=0)emit(MouseId,new byte[]{buttons,Delta(x),Delta(y),0});
     }

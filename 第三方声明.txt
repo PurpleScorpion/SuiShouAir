@@ -1,7 +1,8 @@
 AirPlay receiver (separate process, iPhone test build)
 * UxPlay 1.73.7 by FDH2 and contributors, GPL-3.0. Upstream source, license,
   Windows packaging scripts and build information are provided in AirPlay 组件资料.
-  SuiShouAir modified PIN pairing on 2026-12-21. See uxplay-pin.patch and
+  SuiShouAir modified PIN pairing and added video size reporting on
+  2026-12-21. See uxplay-pin.patch, uxplay-frame.patch and
   build-receiver.ps1 in that folder for the GPL-3.0 changes and rebuild steps.
   https://github.com/FDH2/UxPlay/tree/v1.73.7
   https://github.com/mbologna/uxplay-windows/releases/tag/v1.0.3%2Bup1.73.7

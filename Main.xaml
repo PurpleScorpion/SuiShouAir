@@ -158,7 +158,7 @@
       <TextBlock Text="隐藏与退出" FontWeight="Bold" Margin="0,14,0,4"/>
       <TextBlock Text="老板键隐藏窗口，声音继续播放。关闭主窗口后可从托盘恢复。手机点「停止镜像」或电脑点「结束投屏」断开。"/>
       <TextBlock Text="蓝牙反控（实验）" FontWeight="Bold" Margin="0,14,0,4"/>
-      <TextBlock Text="先连接屏幕镜像，点「蓝牙反控」并按提示配对。核对手机名称后点「进入投屏控制」。电脑光标会隐藏，请看手机指针的位置点击。按 Esc 返回，关闭面板停止广播。"/>
+      <TextBlock Text="先连接屏幕镜像，点「蓝牙反控」并按提示配对。核对手机名称后点「进入投屏控制」。默认绝对定位，直接点击画面。若指针不跟随，按 Esc 选择相对定位。关闭面板停止广播。"/>
       <Button HorizontalAlignment="Right" Name="CloseHelp" Content="知道了" Background="#08796B" Foreground="White"/>
      </StackPanel>
     </ScrollViewer>

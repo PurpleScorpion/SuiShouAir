@@ -57,11 +57,18 @@ internal partial class Wizard {
         }
     }
     static void InputChecks(){
+        var map=HidInput.Map;
+        int idIndex=Array.LastIndexOf(map,(byte)0x85);
+        Assert(idIndex>0&&map[idIndex+1]==HidInput.AbsoluteId&&
+            map.Skip(map.Length-11).SequenceEqual(new byte[]{0x26,255,127,0x75,16,0x95,2,0x81,2,0xC0,0xC0}),
+            "absolute HID report declares two unsigned 16-bit axes with maximum 32767");
         var sent=new List<byte[]>();
         var input=new HidInput((id,data)=>{
             if((id==1&&data.Length!=4)||(id==2&&data.Length!=8))throw new Exception("report size");
             sent.Add(data);
         });
+        input.Point(0x1234,32767);
+        Assert(sent.Last().SequenceEqual(new byte[]{0,0x34,0x12,255,127}),"absolute XY little endian without report ID");
         input.Move(-20,300);
         Assert(sent.Last().SequenceEqual(new byte[]{0,236,127,0}),"signed relative mouse, no ID prefix");
         input.Button(1,true);input.Move(11,-7);
@@ -85,6 +92,15 @@ internal partial class Wizard {
         var release=q.Release();q.Input.Type(Key.A,true);wait.SetResult(true);
         for(int i=0;i<30&&!release.IsCompleted;i++)Spin(20);
         Assert(release.Status==TaskStatus.RanToCompletion&&sent.Count==3&&sent[1].All(b=>b==0)&&sent[2].All(b=>b==0),"pause drops backlog and releases both channels");
+        var block=new TaskCompletionSource<bool>();
+        sent.Clear();
+        var positions=new HidQueue((kind,data)=>{sent.Add(data);return block.Task;},()=>{throw new Exception("queue");});
+        positions.Input.Point(1,1);
+        for(int i=2;i<=120;i++)positions.Input.Point(i,0);
+        positions.Input.Button(1,true);positions.Input.Button(1,false);positions.Input.Point(33,66);
+        block.SetResult(true);
+        for(int i=0;i<30&&sent.Count<5;i++)Spin(20);
+        Assert(sent.Count==5&&sent[1][1]==120&&sent[2][0]==1&&sent[3][0]==0&&sent[4][1]==33,"coalesce absolute hovers without crossing a click");
         bool failed=false;
         var error=new HidQueue((id,data)=>Task.FromException(new IOException()),()=>failed=true);
         error.Input.Move(1,0);
@@ -96,6 +112,10 @@ internal partial class Wizard {
         try{
             Assert(!radio.Running&&surface==null&&!arm.IsEnabled,"opening panel does not advertise or forward input");
             Assert(control.FindName("Pad")==null&&arm.ActualWidth>90&&control.ActualHeight<540,"pairing dialog has no trackpad");
+            Assert(PreferAbsolute,"default mode is absolute");
+            ((RadioButton)control.FindName("Relative")).IsChecked=true;
+            Assert(!PreferAbsolute&&((TextBlock)control.FindName("ModeHint")).Text.Contains("隐藏"),"relative fallback selectable");
+            absoluteOption.IsChecked=true;
             ((TextBlock)control.FindName("Local")).Text="DESKTOP-AIR";
             var el=(Grid)control.Content;
             el.UpdateLayout();
@@ -107,7 +127,7 @@ internal partial class Wizard {
             RenderControl();
             Assert(!AirReport().Contains(peerName)&&!AirReport().Contains(peer.Id),"diagnostic excludes bluetooth identity");
             Assert(!peer.Matches(new HidRadio.Peer{Id=peer.Id,Revision=1})&&!peer.Matches(new HidRadio.Peer{Id="other"}),"never reuse approval after resubscription or device change");
-            EnterProjection((kind,bytes)=>Task.CompletedTask,true,true);
+            EnterProjection((kind,bytes)=>Task.CompletedTask,true,true,true);
             Assert(output==null&&surface==null,"never control without a live video window");
             peer=null;peerName=null;
             if(ble){
@@ -131,6 +151,73 @@ internal partial class Wizard {
     NativePoint simulatedCursor;
     bool GetCursorPos(out NativePoint p){p=simulatedCursor;return true;}
     bool SetCursorPos(int x,int y){simulatedCursor=new NativePoint(x,y);return true;}
+    void AbsoluteChecks(){
+        var area=new NativeRect{Left=-800,Top=-200,Right=200,Bottom=800};
+        NativePoint p;
+        Assert(MapPoint(area,0.5,new NativePoint(-550,-200),out p)&&p.X==0&&p.Y==0,"portrait top left on negative monitor");
+        Assert(MapPoint(area,0.5,new NativePoint(-51,799),out p)&&p.X==32767&&p.Y==32767,"portrait bottom right maps to HID maximum");
+        Assert(!MapPoint(area,0.5,new NativePoint(-551,0),out p)&&!MapPoint(area,0.5,new NativePoint(-50,0),out p),"both pillarboxes excluded");
+        Assert(MapPoint(area,2,new NativePoint(-800,50),out p)&&p.X==0&&p.Y==0&&
+            !MapPoint(area,2,new NativePoint(0,49),out p)&&!MapPoint(area,2,new NativePoint(0,550),out p),"landscape letterboxes excluded");
+        Assert(!MapPoint(area,0,new NativePoint(0,0),out p),"no guessed frame dimensions");
+        air.Receive("SSM-FRAME 720 480 8 9");
+        Assert(Math.Abs(air.FrameAspect-4.0/3)<0.00001,"non-square pixel aspect");
+        air.Receive("SSM-FRAME 32768 0 1 1");
+        Assert(air.FrameAspect==0,"discard invalid dimensions");
+        var ids=new List<byte>();
+        var data=new List<byte[]>();
+        Func<byte,byte[],Task> send=(id,bytes)=>{ids.Add(id);data.Add(bytes);return Task.CompletedTask;};
+        foreground=()=>surfaceHandle;
+        control.Activate();Spin(90);
+        EnterProjection(send,true,true,true);
+        Assert(output==null&&surface==null,"absolute requires negotiated video size");
+        air.Receive("SSM-FRAME 1000 1000 1 1");
+        var start=new NativePoint(427,238);simulatedCursor=start;
+        EnterProjection(send,true,true,true);Spin(150);
+        Assert(CanInput()&&absoluteMode&&surface.Cursor==Cursors.Arrow&&simulatedCursor.Equals(start),"absolute keeps PC cursor free and visible");
+        Action<bool> button=down=>surface.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){
+            RoutedEvent=down?Mouse.MouseDownEvent:Mouse.MouseUpEvent});
+        Action scroll=()=>surface.RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,120){RoutedEvent=Mouse.MouseWheelEvent});
+        simulatedCursor=new NativePoint(bounds.Left+2,bounds.Top+1);
+        button(true);button(false);scroll();ForwardMotion(simulatedCursor);
+        Assert(data.Count==0&&!surface.IsMouseCaptured,"no movement, wheel or button in black bars");
+        int side=bounds.Right-bounds.Left;
+        var center=new NativePoint(bounds.Left+side/2,bounds.Top+(bounds.Bottom-bounds.Top-side)/2+side/2);
+        simulatedCursor=center;
+        button(true);
+        Assert(ids.SequenceEqual(new byte[]{3,1})&&data[1][0]==1&&Math.Abs(BitConverter.ToUInt16(data[0],1)-16384)<128&&
+            Math.Abs(BitConverter.ToUInt16(data[0],3)-16384)<128,"click without prior movement targets frame center before button down");
+        ForwardMotion(new NativePoint(center.X+5,center.Y-2));
+        Assert(data.Last().SequenceEqual(new byte[]{1,5,254,0}),"held motion stays on button channel");
+        simulatedCursor=start;button(false);
+        Assert(data.Last().SequenceEqual(new byte[4])&&!surface.IsMouseCaptured,"release outside still lifts button");
+        simulatedCursor=center;scroll();
+        Assert(ids[ids.Count-2]==3&&ids.Last()==1&&data.Last()[3]==1,"position before wheel");
+        air.Receive("SSM-FRAME 2000 1000 1 1");
+        var count=ids.Count;
+        ForwardMotion(new NativePoint(center.X,bounds.Top+2));
+        Assert(ids.Count==count,"new aspect applies without window resize");
+        ForwardMotion(new NativePoint(bounds.Left,center.Y));
+        Assert(ids.Last()==3&&data.Last()[1]==0&&data.Last()[2]==0,"absolute hover maps after rotation");
+        button(true);
+        air.Receive("SSM-FRAME 1000 2000 1 1");ProjectionTick();Spin(100);
+        Assert(surface==null&&output==null&&data[data.Count-2].All(b=>b==0),"orientation change during drag releases and pauses");
+        control.Activate();Spin(90);
+        EnterProjection(send,true,true,true);Spin(120);
+        var original=bounds;
+        simulatedCursor=start;
+        Assert(SetWindowPos(air.Window,IntPtr.Zero,-12600,-12000,480,480,0x14),"resize while using absolute input");
+        for(int i=0;i<40&&CanInput()&&original.Equals(bounds);i++)Spin(50);
+        Assert(CanInput()&&!original.Equals(bounds)&&simulatedCursor.Equals(start),"resize tracks frame without moving PC cursor");
+        simulatedCursor=new NativePoint(bounds.Left+1,bounds.Top+100);
+        count=ids.Count;
+        button(true);button(false);
+        Assert(ids.Count==count,"new black margins after resize block clicks");
+        simulatedCursor=new NativePoint(bounds.Left+(bounds.Right-bounds.Left)/2,bounds.Top+2);
+        button(true);
+        Assert(ids.Count==count+2&&ids[count]==3&&ids[count+1]==1&&BitConverter.ToUInt16(data[count],3)<300,"resized portrait maps top click");
+        button(false);PauseInput(true);Spin(120);
+    }
     void ProjectionChecks(){
         var initial=new NativePoint(415,238);
         simulatedCursor=initial;
@@ -140,8 +227,9 @@ internal partial class Wizard {
             control.Activate();Spin(90);
             // Tests run offscreen. Simulate foreground ownership without taking focus from desktop apps.
             foreground=()=>surfaceHandle;
-            EnterProjection(send,true,true);Spin(160);
-            Assert(CanInput()&&!control.IsVisible&&surface.Cursor==Cursors.None,"input follows projection, pairing dialog hidden: "+controlMessage);
+            EnterProjection(send,true,true,false);Spin(160);
+            if(!CanInput())Console.WriteLine("Projection unavailable: visible="+VideoAvailable()+", layer="+(surface!=null)+", message="+controlMessage);
+            Assert(CanInput()&&!control.IsVisible&&surface.Cursor==Cursors.None,"input follows projection, pairing dialog hidden");
         };
         activate();
         NativeRect actual,client;
@@ -185,9 +273,14 @@ internal partial class Wizard {
         foreground=()=>IntPtr.Zero;Spin(170);
         Assert(output==null&&surface==null&&sent[sent.Count-2].All(b=>b==0),"focus loss releases held mouse");
         activate();
-        ShowWindowAsync(air.Window,6);Spin(200);
+        ShowWindowAsync(air.Window,6);
+        for(int i=0;i<50&&(!IsIconic(air.Window)||surface!=null);i++)Spin(50);
+        Assert(IsIconic(air.Window),"external window minimized");
         Assert(surface==null&&output==null&&!follow.IsEnabled,"minimize pauses forwarding");
-        ShowWindowAsync(air.Window,9);Spin(200);
+        ShowWindowAsync(air.Window,9);
+        for(int i=0;i<50&&!VideoAvailable();i++)Spin(50);
+        Assert(VideoAvailable(),"external window restored");
+        Spin(250);
         Assert(surface==null&&output==null,"restore does not resume control");
         activate();
     }
@@ -237,12 +330,12 @@ internal partial class Wizard {
             Assert(w.air.Streaming&&w.airFocus.Visibility==Visibility.Visible,"active receiver window recognized");
             w.ToggleAirPin();Assert(IsPinned(w.air.Window),"pin iPhone projection");
             w.ToggleAirPin();Assert(!IsPinned(w.air.Window),"unpin iPhone projection");
-            w.OpenControl();w.ProjectionChecks();
+            w.OpenControl();w.AbsoluteChecks();w.ProjectionChecks();
             w.ToggleAll();Spin(200);Assert(w.concealed&&!IsWindowVisible(w.air.Window)&&w.control==null&&w.surface==null&&w.output==null,"boss key hides iPhone projection and closes control panel");
             w.ToggleAll();Spin(200);Assert(!w.concealed&&IsWindowVisible(w.air.Window),"boss key restores iPhone projection");
             w.Draw("air-active");
             w.OpenControl();w.control.Activate();Spin(90);
-            w.EnterProjection((id,data)=>Task.CompletedTask,true,true);Spin(120);
+            w.EnterProjection((id,data)=>Task.CompletedTask,true,true,false);Spin(120);
             Assert(w.CanInput(),"control can resume after restoring receiver");
             mock.CloseMainWindow();Spin(600);w.AirTick();
             Assert(w.air==null&&w.control==null&&w.surface==null&&w.output==null&&!w.follow.IsEnabled,"closing receiver during control cleans up state");

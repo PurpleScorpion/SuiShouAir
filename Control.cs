@@ -12,6 +12,13 @@ internal partial class Wizard {
     string controlSummary="未开启";
     Window control;
     Button power,arm;
+    RadioButton absoluteOption;
+    bool PreferAbsolute {get{return absoluteOption==null||absoluteOption.IsChecked==true;}}
+    string ModeIssue(){
+        if(!PreferAbsolute||peer==null||peer.Mouse==null)return null;
+        if(peer.Absolute==null)return "手机未订阅绝对定位，请重新配对或选相对定位。";
+        return air==null||air.FrameAspect<=0?"等候画面尺寸，也可选相对定位。":null;
+    }
     TextBlock state,detail;
     readonly DispatcherTimer controlTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(400)};
     HidRadio.Peer peer;
@@ -52,6 +59,9 @@ internal partial class Wizard {
         ((TextBlock)control.FindName("Local")).Text=Environment.MachineName;
         power=(Button)control.FindName("Power");arm=(Button)control.FindName("Arm");
         state=(TextBlock)control.FindName("State");detail=(TextBlock)control.FindName("Detail");
+        absoluteOption=(RadioButton)control.FindName("Absolute");
+        absoluteOption.Checked+=delegate{controlMessage=null;RenderControl();};
+        absoluteOption.Unchecked+=delegate{controlMessage=null;RenderControl();};
         power.Click+=delegate{if(radio.Running||starting)StopControl();else StartControl();};
         arm.Click+=delegate{if(output!=null)PauseInput();else BeginInput();};
         control.Closed+=delegate{StopControl();control=null;};
@@ -116,7 +126,8 @@ internal partial class Wizard {
             bool multiple;var current=radio.Current(out multiple);
             if(!target.Matches(current)){RefreshControl();return;}
         }catch(Exception){StopControl("连接已变化，请重新配对。");return;}
-        EnterProjection((id,bytes)=>radio.Send(target,id,bytes),target.Mouse!=null,target.Keyboard!=null);
+        if(ModeIssue()!=null){RenderControl();return;}
+        EnterProjection((id,bytes)=>radio.Send(target,id,bytes),target.Mouse!=null,target.Keyboard!=null,PreferAbsolute);
     }
     async void StopControl(string reason=null){
         if(stopping)return;
@@ -142,9 +153,12 @@ internal partial class Wizard {
         power.Background=C(radio.Running?"93461F":"08796B");
         state.Text=starting?"正在准备键鼠服务":!radio.Running?"广播已关闭":peer==null?"等待连接":peerName??"等待系统配对";
         state.ToolTip=peerName;
+        ((TextBlock)control.FindName("ModeHint")).Text=PreferAbsolute?
+            "直接点击投屏画面中的目标，黑边不响应。先移动鼠标确认手机指针跟随，若无响应或偏移，切到相对定位。":
+            "电脑光标会隐藏。移动鼠标，看手机指针的位置点击或拖动。按 Esc 恢复电脑光标。";
         detail.Text=controlMessage??(starting?"请稍候":!radio.Running?"蓝牙配对与屏幕镜像相互独立":peer==null?radio.Status:
-            peerName==null?"请在两端确认配对，确认后再开始控制":!VideoAvailable()?"请先连接并显示投屏画面":peer.Channels+(active?" · 正在控制":" · 请核对手机名称"));
-        arm.IsEnabled=!stopping&&radio.Running&&peerName!=null&&releasing.IsCompleted&&VideoAvailable();
+            peerName==null?"请在两端确认配对，确认后再开始控制":!VideoAvailable()?"请先连接并显示投屏画面":ModeIssue()??peer.Channels+(active?" · 正在控制":" · 请核对手机名称"));
+        arm.IsEnabled=!stopping&&radio.Running&&peerName!=null&&releasing.IsCompleted&&VideoAvailable()&&ModeIssue()==null;
         arm.Content=active?"暂停控制":"进入投屏控制";
     }
 }

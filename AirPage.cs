@@ -126,9 +126,11 @@ internal partial class Wizard {
     }
     string AirReport(){
         return "随手投屏 Air "+DisplayVersion+"\r\nWindows x64 / "+Environment.OSVersion.Version+
-            "\r\nUxPlay 1.73.7-pin1 · "+AirState()+" · "+(airSound?"声音开启":"静音")+" · "+(airSoftware?"软件解码":"自动解码")+
+            "\r\nUxPlay 1.73.7-pin1-frame1 · "+AirState()+" · "+(airSound?"声音开启":"静音")+" · "+(airSoftware?"软件解码":"自动解码")+
             "\r\n服务发现 "+(air!=null&&air.Ready?"已注册":"未注册")+" · 视频 "+(air!=null&&air.VideoStarted?"已收到":"未收到")+
-            "\r\n蓝牙自检 "+btSummary+"\r\n蓝牙反控 "+controlSummary+"\r\n"+airFault+airMessage+"\r\niPhone 型号 / iOS 版本 / 出现问题的步骤：";
+            "\r\n蓝牙自检 "+btSummary+"\r\n蓝牙反控 "+controlSummary+
+            "\r\n定位 "+(PreferAbsolute?"绝对":"相对")+" · 绝对通道 "+(peer!=null&&peer.Absolute!=null?"已订阅":"未订阅")+
+            " · 画面比例 "+(air!=null&&air.FrameAspect>0?air.FrameAspect.ToString("0.000"):"未知")+"\r\n"+airFault+airMessage+"\r\niPhone 型号 / iOS 版本 / 出现问题的步骤：";
     }
     void CopyAirReport(){
         try{Clipboard.SetText(AirReport());Note("诊断信息已复制，不含 IP、手机名称或验证码。",false);}

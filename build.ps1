@@ -68,10 +68,10 @@ if($Package){
     if((Get-FileHash -LiteralPath $file).Hash -ne $src[2]){throw "Source checksum mismatch: $file"}
     Copy-Item -LiteralPath $file -Destination $sources
  }
- Copy-Item -LiteralPath '.\air-dnssd.c','.\LICENSE','.\AirPlay.md','.\uxplay-pin.patch','.\build-receiver.ps1' -Destination $sources
+ Copy-Item -LiteralPath '.\air-dnssd.c','.\LICENSE','.\AirPlay.md','.\uxplay-pin.patch','.\uxplay-frame.patch','.\build-receiver.ps1' -Destination $sources
  tar.exe -xf $airZip -C $sources LICENSE-UxPlay.txt README-UxPlay.md VERSIONS.txt
  if($LASTEXITCODE){throw 'Missing receiver license files'}
- Add-Content -LiteralPath "$sources/VERSIONS.txt" -Value "SuiShouAir PIN backport 60e6430, uxplay.exe SHA-256 $((Get-FileHash "$Cache/uxplay.exe").Hash)"
+ Add-Content -LiteralPath "$sources/VERSIONS.txt" -Value "SuiShouAir PIN backport 60e6430 + video dimensions, uxplay.exe SHA-256 $((Get-FileHash "$Cache/uxplay.exe").Hash)"
  Copy-Item -LiteralPath '.\第三方声明.txt' -Destination $portable
  [IO.File]::WriteAllText((Join-Path $portable 'SHA256.txt'),"$hash  $product.exe"+[Environment]::NewLine)
  $bundle=Join-Path $Cache "$product.zip"

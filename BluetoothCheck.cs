@@ -22,7 +22,7 @@ internal sealed class HidRadio {
         }
     }
     GattServiceProvider hid,battery;
-    GattLocalCharacteristic mouse,keyboard;
+    GattLocalCharacteristic mouse,keyboard,absolute;
     volatile byte leds;
     volatile string suspended;
     int revision;
@@ -32,7 +32,7 @@ internal sealed class HidRadio {
     public bool Running { get; private set; }
     public string Stage {get;private set;}
     public string Error {get;private set;}
-    public bool Ready {get{return mouse!=null&&keyboard!=null&&Stage=="就绪";}}
+    public bool Ready {get{return mouse!=null&&keyboard!=null&&absolute!=null&&Stage=="就绪";}}
     public bool Advertising {get{
         if(!Running)return false;
         var status=hid.AdvertisementStatus;
@@ -146,6 +146,9 @@ internal sealed class HidRadio {
             var output=await Add(0x2a4d,Read|Write|GattCharacteristicProperties.Write,null,HidInput.KeyboardId,2);
             output.ReadRequested+=(ch,args)=>ReadValue(args,new byte[]{leds});
             output.WriteRequested+=WriteValue;
+            absolute=await Add(0x2a4d,Read|Notify,null,HidInput.AbsoluteId);
+            absolute.ReadRequested+=(ch,args)=>ReadValue(args,new byte[5]);
+            absolute.SubscribedClientsChanged+=SubscriptionChanged;
             try{await CreateBattery();}catch(Exception){battery=null;}
             Stage="就绪";return true;
         }catch(Exception ex){
@@ -179,10 +182,10 @@ internal sealed class HidRadio {
     public sealed class Peer {
         public string Id;
         public int Revision;
-        public GattSubscribedClient Mouse,Keyboard;
+        public GattSubscribedClient Mouse,Keyboard,Absolute;
         public string Channels {get{return Mouse==null?"仅键盘":Keyboard==null?"仅鼠标":"鼠标和键盘";}}
         public bool Matches(Peer other){
-            return other!=null&&Id==other.Id&&Revision==other.Revision&&Channels==other.Channels;
+            return other!=null&&Id==other.Id&&Revision==other.Revision&&Channels==other.Channels&&(Absolute!=null)==(other.Absolute!=null);
         }
     }
     // Never broadcast reports to all clients. Refuse ambiguous subscriptions.
@@ -192,13 +195,14 @@ internal sealed class HidRadio {
         int before=System.Threading.Volatile.Read(ref revision);
         var a=mouse.SubscribedClients.Where(Active).ToArray();
         var b=keyboard.SubscribedClients.Where(Active).ToArray();
+        var positions=absolute.SubscribedClients.Where(Active).ToArray();
         if(a.Length+b.Length==0)return null;
         string id=(a.FirstOrDefault()??b[0]).Session.DeviceId.Id;
-        if(string.IsNullOrEmpty(id)||a.Length>1||b.Length>1||b.Any(c=>c.Session.DeviceId.Id!=id)){
+        if(string.IsNullOrEmpty(id)||a.Length>1||b.Length>1||positions.Length>1||b.Concat(positions).Any(c=>c.Session.DeviceId.Id!=id)){
             multiple=true;return null;
         }
         if(id==suspended||before!=System.Threading.Volatile.Read(ref revision))return null;
-        return new Peer{Id=id,Revision=before,Mouse=a.FirstOrDefault(),Keyboard=b.FirstOrDefault()};
+        return new Peer{Id=id,Revision=before,Mouse=a.FirstOrDefault(),Keyboard=b.FirstOrDefault(),Absolute=positions.FirstOrDefault()};
     }
     static bool Active(GattSubscribedClient c){return c.Session.SessionStatus==GattSessionStatus.Active;}
     public static async Task<string> PairedName(string id){
@@ -208,10 +212,17 @@ internal sealed class HidRadio {
         }
     }
     public async Task Send(Peer peer,byte kind,byte[] data){
-        var client=kind==HidInput.MouseId?peer.Mouse:peer.Keyboard;
-        if(client==null)return;
-        var characteristic=kind==HidInput.MouseId?mouse:keyboard;
-        if(peer.Revision!=System.Threading.Volatile.Read(ref revision)&&data.Any(value=>value!=0))throw new InvalidOperationException();
+        GattSubscribedClient client;
+        GattLocalCharacteristic characteristic;
+        switch(kind){
+            case HidInput.MouseId:client=peer.Mouse;characteristic=mouse;break;
+            case HidInput.KeyboardId:client=peer.Keyboard;characteristic=keyboard;break;
+            case HidInput.AbsoluteId:client=peer.Absolute;characteristic=absolute;break;
+            default:throw new ArgumentException("Unknown report");
+        }
+        bool release=kind!=HidInput.AbsoluteId&&data.All(value=>value==0);
+        if(client==null&&release)return;
+        if(client==null||(!release&&peer.Revision!=System.Threading.Volatile.Read(ref revision)))throw new InvalidOperationException();
         if(!Running||!Active(client)||client.Session.DeviceId.Id!=peer.Id)throw new InvalidOperationException();
         var operation=characteristic.NotifyValueAsync(Buffer(data),client);
         var sending=Result(operation);

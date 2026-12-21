@@ -23,6 +23,10 @@ internal sealed class HidQueue {
     void Enqueue(byte kind,byte[] bytes){
         if(!accept)return;
         var p=new Packet{Kind=kind,Bytes=bytes};
+        // A new hover supersedes the last one, but never cross a press, release or wheel.
+        if(tail!=null&&tail.Kind==HidInput.AbsoluteId&&kind==HidInput.AbsoluteId){
+            tail.Bytes=bytes;return;
+        }
         if(tail!=null&&tail.Motion&&p.Motion&&tail.Bytes[0]==bytes[0]){
             int x=unchecked((sbyte)tail.Bytes[1]+(sbyte)bytes[1]);
             int y=unchecked((sbyte)tail.Bytes[2]+(sbyte)bytes[2]);

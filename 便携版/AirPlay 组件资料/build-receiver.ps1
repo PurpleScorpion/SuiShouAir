@@ -21,6 +21,8 @@ try{
     $env:GIT_CEILING_DIRECTORIES=$work
     git -C $src apply "$PSScriptRoot/uxplay-pin.patch"
     if($LASTEXITCODE -or !(Select-String -LiteralPath "$src/lib/raop_handlers.h" -SimpleMatch 'proof[SRP_PROOF_SIZE]')){throw 'Cannot apply PIN patch'}
+    git -C $src apply "$PSScriptRoot/uxplay-frame.patch"
+    if($LASTEXITCODE){throw 'Cannot apply video size patch'}
 }finally{$env:GIT_CEILING_DIRECTORIES=$ceiling}
 Copy-Item -LiteralPath $header -Destination $src
 $ucrt=Split-Path (Split-Path (Get-Command gcc.exe).Source)

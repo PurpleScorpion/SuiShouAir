@@ -14,6 +14,7 @@ internal sealed class AirReceiver : IDisposable {
     public Process Client {get;private set;}
     public bool Ready {get;private set;}
     public bool Streaming {get;private set;}
+    public double FrameAspect {get;private set;}
     public bool VideoStarted {get;private set;}
     public bool AudioIssue {get;private set;}
     public bool PairRequested {get;private set;}
@@ -44,7 +45,7 @@ internal sealed class AirReceiver : IDisposable {
 #endif
     }
     public static string Prepare(string cache){
-        string root=Path.Combine(cache,"AirPlay-1.73.7-103-pin1");
+        string root=Path.Combine(cache,"AirPlay-1.73.7-103-pin1-frame1");
         string bin=Path.Combine(root,"bin");
         using(var file=Archive()){
             if(file==null||Hash(file)!=ReceiverBuild.ArchiveHash)throw new InvalidDataException("接收组件校验失败，请重新解压完整测试包。");
@@ -114,7 +115,7 @@ internal sealed class AirReceiver : IDisposable {
         p.BeginErrorReadLine();p.BeginOutputReadLine();
     }
     static bool Relevant(string s){
-        return s.StartsWith("SSM-DNS ")||s.Contains("PAIR-PIN-START")||s.Contains("Begin streaming to GStreamer video")||
+        return s.StartsWith("SSM-FRAME ")||s.StartsWith("SSM-DNS ")||s.Contains("PAIR-PIN-START")||s.Contains("Begin streaming to GStreamer video")||
             s.Contains("lost connection with client")||s.Contains("GStreamer error")||s.Contains("End-Of-Stream (video)")||
             s.Contains("dnssd_register_")||s.Contains("Client Authentication Failure")||PairError(s);
     }
@@ -123,7 +124,17 @@ internal sealed class AirReceiver : IDisposable {
             s.Contains("failed to create user")||s.Contains("Incorrect pair-verify signature");
     }
     public void Receive(string s){
-        if(s.StartsWith("SSM-DNS ")){
+        if(s.StartsWith("SSM-FRAME ")){
+            FrameAspect=0;
+            var parts=s.Split(' ');
+            int w,h,n,d;
+            if(parts.Length==5&&int.TryParse(parts[1],out w)&&int.TryParse(parts[2],out h)&&
+               int.TryParse(parts[3],out n)&&int.TryParse(parts[4],out d)&&
+               w>=16&&w<=32768&&h>=16&&h<=32768&&n>0&&d>0){
+                double ratio=((double)w*n)/((double)h*d);
+                if(ratio>=0.1&&ratio<=10)FrameAspect=ratio;
+            }
+        }else if(s.StartsWith("SSM-DNS ")){
             var m=Regex.Match(s,@"^SSM-DNS _(airplay|raop)\._tcp (\d+) 0$");
             if(!m.Success){Failure="局域网发现服务未能注册。请检查 Windows 网络、DNS 客户端和组播设置，再重试。";return;}
             if(m.Groups[1].Value=="airplay"){mirror=true;Port=int.Parse(m.Groups[2].Value);}else raop=true;

@@ -13,8 +13,8 @@ using System.Windows.Media;
 [assembly: AssemblyProduct("SuiShouAir")]
 [assembly: AssemblyDescription("iPhone 与 iPad 无线镜像接收端")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.4")]
-[assembly: AssemblyInformationalVersion("1.0.0-beta.4")]
+[assembly: AssemblyFileVersion("1.0.0.5")]
+[assembly: AssemblyInformationalVersion("1.0.0-beta.5")]
 
 internal partial class Wizard {
     static readonly string DisplayVersion="v"+typeof(Wizard).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;

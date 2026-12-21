@@ -30,6 +30,9 @@ internal partial class Wizard {
     IntPtr surfaceHandle,videoHandle;
     NativeRect bounds;
     NativePoint anchor,returnPoint;
+    bool absoluteMode;
+    NativePoint lastDrag;
+    double dragAspect;
     bool canRestore,mouseChannel,keyChannel,positioning;
     byte dragging;
     readonly DispatcherTimer follow=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(40)};
@@ -63,7 +66,7 @@ internal partial class Wizard {
 #endif
             if(right-left<32||bottom-top<32)return false;
             anchor=new NativePoint((left+right)/2,(top+bottom)/2);
-            if(mouseChannel&&output!=null&&!CenterPointer())return false;
+            if(mouseChannel&&!absoluteMode&&output!=null&&!CenterPointer())return false;
             return true;
         }finally{positioning=false;}
     }
@@ -79,22 +82,27 @@ internal partial class Wizard {
             VideoAvailable()&&videoHandle==air.Window;
     }
     void ProjectionTick(){
-        if(!CanInput()||!FollowVideo())PauseInput();
+        if(!CanInput()||!FollowVideo()){PauseInput();return;}
+        if(absoluteMode&&(air.FrameAspect==0||(dragging!=0&&dragAspect!=air.FrameAspect))){
+            controlMessage="投屏尺寸已变化，请重新进入控制。";PauseInput();
+        }
     }
-    void EnterProjection(Func<byte,byte[],Task> send,bool mouse,bool keyboard){
+    void EnterProjection(Func<byte,byte[],Task> send,bool mouse,bool keyboard,bool absolute){
         if(output!=null||surface!=null||control==null||!VideoAvailable()||(!mouse&&!keyboard))return;
+        if(absolute&&mouse&&air.FrameAspect==0)return;
+        absoluteMode=mouse&&absolute;
         controlMessage=null;
         mouseChannel=mouse;keyChannel=keyboard;videoHandle=air.Window;
-        canRestore=mouse&&GetCursorPos(out returnPoint);
+        canRestore=mouse&&!absoluteMode&&GetCursorPos(out returnPoint);
         var layer=new Window{
             Title="随手投屏 Air · 反控中",WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,
             ShowInTaskbar=false,AllowsTransparency=true,WindowStartupLocation=WindowStartupLocation.Manual,
             Background=C("01000000"),Width=100,Height=80,Left=-16000,Top=-16000,
-            Cursor=mouse?Cursors.None:Cursors.Arrow,Focusable=true,FontFamily=win.FontFamily
+            Cursor=mouse&&!absoluteMode?Cursors.None:Cursors.Arrow,Focusable=true,FontFamily=win.FontFamily
         };
         surface=layer;
         InputMethod.SetIsInputMethodEnabled(layer,false);
-        var hint=Txt("反控中   ·   Esc 暂停",12,"FFFFFF",true);
+        var hint=Txt((!mouse?"键盘":absoluteMode?"绝对定位":"相对定位")+"   ·   Esc 暂停",12,"FFFFFF",true);
         var badge=new Border{HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Top,
             Background=C("DA096C60"),Padding=new Thickness(10,3,10,4),CornerRadius=new CornerRadius(0,0,7,7),Child=hint};
         layer.Content=new Border{BorderBrush=C("C429C69E"),BorderThickness=new Thickness(2),Child=badge};
@@ -111,7 +119,14 @@ internal partial class Wizard {
         };
         layer.MouseDown+=(s,e)=>HandleButton(e,true);
         layer.MouseUp+=(s,e)=>HandleButton(e,false);
-        layer.MouseWheel+=(s,e)=>{if(CanInput()&&mouseChannel){e.Handled=true;output.Input.Scroll(e.Delta);}};
+        layer.MouseWheel+=(s,e)=>{
+            if(!CanInput()||!mouseChannel)return;
+            if(absoluteMode){
+                NativePoint p;
+                if(dragging!=0||!GetCursorPos(out p)||!Aim(p))return;
+            }
+            e.Handled=true;output.Input.Scroll(e.Delta);
+        };
         layer.LostMouseCapture+=delegate{if(surface==layer&&dragging!=0)PauseInput();};
         layer.Deactivated+=delegate{if(surface==layer&&output!=null)PauseInput();};
         layer.Closed+=delegate{if(surface==layer){surface=null;PauseInput();}};
@@ -125,7 +140,7 @@ internal partial class Wizard {
             layer.Show();
             control.Hide();
             layer.Activate();layer.Focus();
-            if(!ForegroundSurface()||!layer.IsKeyboardFocusWithin||!FollowVideo()||(mouse&&!CenterPointer())){
+            if(!ForegroundSurface()||!layer.IsKeyboardFocusWithin||!FollowVideo()||(mouse&&!absoluteMode&&!CenterPointer())){
                 controlMessage="无法接管画面，请恢复投屏窗口后重试。";PauseInput(true);return;
             }
             output=new HidQueue(send,delegate{
@@ -137,8 +152,43 @@ internal partial class Wizard {
             controlMessage="无法接管画面，请恢复投屏窗口后重试。";PauseInput(true);
         }
     }
+    // Mirror the aspect-preserving fit of the video sink. Work entirely in screen
+    // coordinates so a resized window or a monitor left of the origin is valid.
+    static bool MapPoint(NativeRect rect,double aspect,NativePoint p,out NativePoint target){
+        target=new NativePoint();
+        int w=rect.Right-rect.Left,h=rect.Bottom-rect.Top;
+        if(!(aspect>0)||w<2||h<2)return false;
+        int width=w,height=h;
+        if(w>h*aspect)width=(int)Math.Round(h*aspect);
+        else height=(int)Math.Round(w/aspect);
+        int x=p.X-rect.Left-(w-width)/2,y=p.Y-rect.Top-(h-height)/2;
+        if(width<2||height<2||x<0||y<0||x>=width||y>=height)return false;
+        target=new NativePoint((int)Math.Round((double)x*HidInput.Maximum/(width-1)),
+            (int)Math.Round((double)y*HidInput.Maximum/(height-1)));
+        return true;
+    }
+    bool TargetAt(NativePoint point,out NativePoint target){
+        target=new NativePoint();
+        NativeRect current;
+        return VideoBounds(out current)&&current.Equals(bounds)&&MapPoint(bounds,air.FrameAspect,point,out target);
+    }
+    bool Aim(NativePoint point){
+        NativePoint target;
+        if(!TargetAt(point,out target))return false;
+        output.Input.Point(target.X,target.Y);
+        return CanInput();
+    }
     void ForwardMotion(NativePoint point){
         if(!CanInput()||!mouseChannel)return;
+        if(absoluteMode){
+            if(dragging==0){Aim(point);return;}
+            // Keep the held button and drag motion on the same relative mouse report.
+            NativePoint target;
+            if(air.FrameAspect!=dragAspect||!TargetAt(point,out target)){PauseInput();return;}
+            output.Input.Move(point.X-lastDrag.X,point.Y-lastDrag.Y);
+            lastDrag=point;
+            return;
+        }
         int dx=point.X-anchor.X,dy=point.Y-anchor.Y;
         if(dx==0&&dy==0)return;
         NativeRect current;
@@ -158,7 +208,16 @@ internal partial class Wizard {
         if(bit==0)return;
         var layer=surface;
         if(down){
-            if(!layer.CaptureMouse())return;
+            if(absoluteMode&&dragging==0){
+                NativePoint p;
+                if(!GetCursorPos(out p)||!Aim(p))return;
+                lastDrag=p;dragAspect=air.FrameAspect;
+            }
+            // WPF can synthesize MouseMove during capture. Do not send a second target.
+            positioning=true;
+            try{if(!layer.CaptureMouse())return;}
+            finally{positioning=false;}
+            if(!CanInput()){if(layer.IsMouseCaptured)layer.ReleaseMouseCapture();return;}
             dragging|=bit;
         }else{
             if((dragging&bit)==0)return;
@@ -174,7 +233,7 @@ internal partial class Wizard {
         var layer=surface;
         bool restore=canRestore&&resumePanel&&ForegroundSurface();
         surface=null;surfaceHandle=videoHandle=IntPtr.Zero;bounds=new NativeRect();
-        follow.Stop();dragging=0;mouseChannel=keyChannel=canRestore=false;
+        follow.Stop();dragging=0;mouseChannel=keyChannel=canRestore=absoluteMode=false;
         if(queue!=null)releasing=queue.Release();
         if(layer!=null){
             if(layer.IsMouseCaptured)layer.ReleaseMouseCapture();

@@ -39,13 +39,16 @@
   <Border Grid.Row="3" CornerRadius="12" Background="#DFF1EE" Padding="15,12">
    <StackPanel>
     <DockPanel>
-     <TextBlock FontWeight="SemiBold" Foreground="#095957" FontSize="15">在投屏画面上操作</TextBlock>
+     <StackPanel Orientation="Horizontal">
+      <RadioButton Name="Absolute" GroupName="Position" IsChecked="True" FontWeight="SemiBold" Foreground="#095957" VerticalContentAlignment="Center" Content="绝对定位" Margin="0,0,22,0"/>
+      <RadioButton Name="Relative" GroupName="Position" Foreground="#095957" VerticalContentAlignment="Center" Content="相对定位"/>
+     </StackPanel>
      <TextBlock HorizontalAlignment="Right" FontWeight="SemiBold" Foreground="#095957" FontSize="13">Esc 暂停</TextBlock>
     </DockPanel>
-    <TextBlock Margin="0,6,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap" Foreground="#294F56">电脑光标会隐藏。移动鼠标，看手机指针的位置点击、拖动或滚动，也可用键盘输入。按 Esc 返回，切换窗口自动暂停。</TextBlock>
+    <TextBlock Name="ModeHint" Margin="0,7,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap" Foreground="#294F56"/>
    </StackPanel>
   </Border>
-  <TextBlock Grid.Row="4" TextWrapping="Wrap" FontSize="12" Foreground="#43646A" LineHeight="19" Margin="1,11,1,0">关闭面板停止广播。仅配对自己的设备，请勿输入密码或验证码。</TextBlock>
+  <TextBlock Grid.Row="4" TextWrapping="Wrap" FontSize="12" Foreground="#43646A" LineHeight="19" Margin="1,11,1,0">切换窗口自动暂停，关闭面板停止广播。请勿输入密码或验证码。</TextBlock>
  </Grid>
  </Grid>
 </Window>

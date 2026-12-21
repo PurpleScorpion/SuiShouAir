@@ -1,0 +1,40 @@
+diff --git a/renderers/video_renderer.c b/renderers/video_renderer.c
+--- a/renderers/video_renderer.c
++++ b/renderers/video_renderer.c
+@@ -23,3 +23,20 @@
+ #include <gst/gst.h>
+ #include <gst/app/gstappsrc.h>
++#include <stdio.h>
++/* SuiShouAir: expose only the negotiated sink dimensions, including pixel aspect. */
++static void air_sink_caps(GObject *object, GParamSpec *pspec, gpointer data) {
++    GstCaps *caps = gst_pad_get_current_caps(GST_PAD(object));
++    if (!caps) return;
++    if (gst_caps_is_fixed(caps)) {
++        const GstStructure *s = gst_caps_get_structure(caps, 0);
++        gint w = 0, h = 0, n = 1, d = 1;
++        gst_structure_get_fraction(s, "pixel-aspect-ratio", &n, &d);
++        if (gst_structure_get_int(s, "width", &w) && gst_structure_get_int(s, "height", &h)) {
++            fprintf(stderr, "SSM-FRAME %d %d %d %d\n", w, h, n, d);
++            fflush(stderr);
++        }
++    }
++    gst_caps_unref(caps);
++}
++
+ #include "video_renderer.h"
+@@ -423,2 +440,15 @@
+             g_assert (renderer_type[i]->pipeline);
++            if (!rtp && !jpeg_pipeline) {
++                gchar *name = g_strdup_printf("%s_%s", videosink, renderer_type[i]->codec);
++                GstElement *sink = gst_bin_get_by_name(GST_BIN(renderer_type[i]->pipeline), name);
++                g_free(name);
++                if (sink) {
++                    GstPad *pad = gst_element_get_static_pad(sink, "sink");
++                    if (pad) {
++                        g_signal_connect(pad, "notify::caps", G_CALLBACK(air_sink_caps), NULL);
++                        gst_object_unref(pad);
++                    }
++                    gst_object_unref(sink);
++                }
++            }
+             GstClock *clock = gst_system_clock_obtain();

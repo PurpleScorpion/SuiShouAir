@@ -6,4 +6,4 @@ mingw-w64-ucrt-x86_64-gst-libav 1.28.10-1
 mingw-w64-ucrt-x86_64-libplist 2.7.0-4
 mingw-w64-ucrt-x86_64-openssl 4.1.1-2
 UxPlay 1.73.7, dns_sd.h from mDNSResponder-2881.120.11
-SuiShouAir PIN backport 60e6430, uxplay.exe SHA-256 AF3AFB0456128D99CABFA9DCB424BD7F398DAA52C8F0595EE1CBD28C52C06F16
+SuiShouAir PIN backport 60e6430 + video dimensions, uxplay.exe SHA-256 F443190BF003AA58836FFDDA5DF0EF1791C16ADC0068085441BBD3EB578DCE01
