@@ -11,9 +11,8 @@ internal partial class Wizard {
     Task<bool> preparingHid;
     string controlSummary="未开启";
     Window control;
-    Border pad;
     Button power,arm;
-    TextBlock state,detail,padTitle,padHint;
+    TextBlock state,detail;
     readonly DispatcherTimer controlTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(400)};
     HidRadio.Peer peer;
     string peerName,controlMessage;
@@ -22,7 +21,6 @@ internal partial class Wizard {
     bool starting,stopping,resolving;
     int epoch;
     int ticks;
-    Point? lastPoint;
 
     async Task<bool> PrepareHid(){
         if(preparingHid==null||preparingHid.IsCompleted)preparingHid=radio.Prepare();
@@ -36,11 +34,12 @@ internal partial class Wizard {
     }
     void SetupControl(){
         Find<Button>("Remote").Click+=delegate{OpenControl();};
+        follow.Tick+=delegate{ProjectionTick();};
         controlTimer.Tick+=delegate{RefreshControl();};
         win.StateChanged+=delegate{if(win.WindowState==WindowState.Minimized)PauseInput();};
     }
     void OpenControl(){
-        if(control!=null){control.Activate();return;}
+        if(control!=null){PauseInput(true);control.Show();control.Activate();return;}
         using(var data=typeof(Wizard).Assembly.GetManifestResourceStream("control.xaml"))
             control=(Window)XamlReader.Load(data);
         control.Resources[typeof(Button)]=win.Resources[typeof(Button)];
@@ -53,55 +52,11 @@ internal partial class Wizard {
         ((TextBlock)control.FindName("Local")).Text=Environment.MachineName;
         power=(Button)control.FindName("Power");arm=(Button)control.FindName("Arm");
         state=(TextBlock)control.FindName("State");detail=(TextBlock)control.FindName("Detail");
-        padTitle=(TextBlock)control.FindName("PadTitle");padHint=(TextBlock)control.FindName("PadHint");
-        pad=(Border)control.FindName("Pad");
         power.Click+=delegate{if(radio.Running||starting)StopControl();else StartControl();};
         arm.Click+=delegate{if(output!=null)PauseInput();else BeginInput();};
         control.Closed+=delegate{StopControl();control=null;};
-        control.Deactivated+=delegate{PauseInput();};
-        control.PreviewKeyDown+=(s,e)=>{
-            if(e.Key==Key.Escape){PauseInput();e.Handled=true;}
-        };
-        pad.LostKeyboardFocus+=delegate{PauseInput();};
-        pad.PreviewKeyDown+=(s,e)=>HandleKey(e,true);
-        pad.PreviewKeyUp+=(s,e)=>HandleKey(e,false);
-        pad.MouseLeave+=delegate{lastPoint=null;};
-        pad.MouseMove+=(s,e)=>{
-            if(!CanInput()||peer.Mouse==null)return;
-            var p=e.GetPosition(pad);
-            if(lastPoint.HasValue){
-                var delta=p-lastPoint.Value;
-                output.Input.Move((int)Math.Round(delta.X),(int)Math.Round(delta.Y));
-            }
-            lastPoint=p;
-        };
-        pad.MouseDown+=(s,e)=>HandleButton(e,true);
-        pad.MouseUp+=(s,e)=>HandleButton(e,false);
-        pad.MouseWheel+=(s,e)=>{if(CanInput()){output.Input.Scroll(e.Delta);e.Handled=true;}};
-        pad.LostMouseCapture+=delegate{if(dragging!=0){dragging=0;PauseInput();}};
         RenderControl();
         control.Show();
-    }
-    bool CanInput(){
-        return output!=null&&control!=null&&control.IsActive&&pad.IsKeyboardFocused&&!concealed&&!inTray;
-    }
-    void HandleKey(KeyEventArgs e,bool down){
-        if(!CanInput()||peer.Keyboard==null)return;
-        if((Keyboard.Modifiers&(ModifierKeys.Alt|ModifierKeys.Windows))!=0)return;
-        if(down&&e.IsRepeat){e.Handled=true;return;}
-        e.Handled=output.Input.Type(e.Key,down);
-    }
-    byte dragging;
-    void HandleButton(MouseButtonEventArgs e,bool down){
-        if(!CanInput()||peer.Mouse==null)return;
-        byte bit=(byte)(e.ChangedButton==MouseButton.Left?1:e.ChangedButton==MouseButton.Right?2:e.ChangedButton==MouseButton.Middle?4:0);
-        if(bit==0)return;
-        if(down){
-            if(!pad.CaptureMouse())return;
-            dragging|=bit;
-        }else dragging&=(byte)~bit;
-        output.Input.Button(bit,down);e.Handled=true;
-        if(dragging==0)pad.ReleaseMouseCapture();
     }
     async void StartControl(){
         if(control==null||starting||stopping||radio.Running)return;
@@ -161,22 +116,7 @@ internal partial class Wizard {
             bool multiple;var current=radio.Current(out multiple);
             if(!target.Matches(current)){RefreshControl();return;}
         }catch(Exception){StopControl("连接已变化，请重新配对。");return;}
-        ActivatePad((id,bytes)=>radio.Send(target,id,bytes));
-    }
-    void ActivatePad(Func<byte,byte[],Task> send){
-        controlMessage=null;
-        output=new HidQueue(send,delegate{
-            controlMessage="发送失败，已暂停。请检查手机蓝牙连接。";PauseInput();
-        });
-        RenderControl();
-        if(!pad.Focus())PauseInput();
-    }
-    void PauseInput(){
-        if(output==null)return;
-        var queue=output;output=null;lastPoint=null;dragging=0;
-        if(pad.IsMouseCaptured)pad.ReleaseMouseCapture();
-        releasing=queue.Release();
-        RenderControl();
+        EnterProjection((id,bytes)=>radio.Send(target,id,bytes),target.Mouse!=null,target.Keyboard!=null);
     }
     async void StopControl(string reason=null){
         if(stopping)return;
@@ -203,14 +143,8 @@ internal partial class Wizard {
         state.Text=starting?"正在准备键鼠服务":!radio.Running?"广播已关闭":peer==null?"等待连接":peerName??"等待系统配对";
         state.ToolTip=peerName;
         detail.Text=controlMessage??(starting?"请稍候":!radio.Running?"蓝牙配对与屏幕镜像相互独立":peer==null?radio.Status:
-            peerName==null?"请在两端确认配对，确认后再开始控制":peer.Channels+(active?" · 正在控制":" · 请核对设备后开始"));
-        arm.IsEnabled=!stopping&&radio.Running&&peerName!=null&&releasing.IsCompleted;
-        arm.Content=active?"暂停控制":"开始控制";
-        arm.Focusable=false;
-        pad.IsEnabled=active;pad.Background=C(active?"103D49":"DFEBED");
-        padTitle.Foreground=C(active?"FFFFFF":"183945");padHint.Foreground=C(active?"C5EAE5":"416569");
-        padTitle.Text=active?"控制中   ·   Esc 暂停":"触控板";
-        padHint.Text=!active?"开始控制后，在这里移动鼠标或使用键盘":
-            peer.Keyboard==null?"移动指针、单击、拖动或滚动":peer.Mouse==null?"请用电脑键盘输入":"移动、单击、拖动、滚动或使用键盘";
+            peerName==null?"请在两端确认配对，确认后再开始控制":!VideoAvailable()?"请先连接并显示投屏画面":peer.Channels+(active?" · 正在控制":" · 请核对手机名称"));
+        arm.IsEnabled=!stopping&&radio.Running&&peerName!=null&&releasing.IsCompleted&&VideoAvailable();
+        arm.Content=active?"暂停控制":"进入投屏控制";
     }
 }

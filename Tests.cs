@@ -94,8 +94,8 @@ internal partial class Wizard {
         new System.Windows.Interop.WindowInteropHelper(win).EnsureHandle();
         OpenControl();Spin(150);
         try{
-            Assert(!radio.Running&&!pad.IsEnabled&&!arm.IsEnabled,"opening panel does not advertise or forward input");
-            Assert(pad.ActualWidth>350&&pad.ActualHeight>120,"control panel fits");
+            Assert(!radio.Running&&surface==null&&!arm.IsEnabled,"opening panel does not advertise or forward input");
+            Assert(control.FindName("Pad")==null&&arm.ActualWidth>90&&control.ActualHeight<540,"pairing dialog has no trackpad");
             ((TextBlock)control.FindName("Local")).Text="DESKTOP-AIR";
             var el=(Grid)control.Content;
             el.UpdateLayout();
@@ -107,18 +107,8 @@ internal partial class Wizard {
             RenderControl();
             Assert(!AirReport().Contains(peerName)&&!AirReport().Contains(peer.Id),"diagnostic excludes bluetooth identity");
             Assert(!peer.Matches(new HidRadio.Peer{Id=peer.Id,Revision=1})&&!peer.Matches(new HidRadio.Peer{Id="other"}),"never reuse approval after resubscription or device change");
-            var sent=new List<byte[]>();
-            control.Activate();Spin(120);
-            ActivatePad((kind,bytes)=>{sent.Add(bytes);return Task.CompletedTask;});
-            Assert(CanInput(),"focused control pad accepts input");
-            output.Input.Type(Key.A,true);
-            var esc=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(pad),Environment.TickCount,Key.Escape);
-            esc.RoutedEvent=Keyboard.PreviewKeyDownEvent;pad.RaiseEvent(esc);
-            Assert(esc.Handled&&output==null&&sent.Count==3&&sent.Last().All(b=>b==0),"Escape pauses input and releases keys");
-            ActivatePad((kind,bytes)=>{sent.Add(bytes);return Task.CompletedTask;});
-            output.Input.Button(1,true);
-            power.Focus();Spin(50);
-            Assert(output==null&&sent.Count==6&&sent[4].All(b=>b==0),"focus loss releases a held mouse button");
+            EnterProjection((kind,bytes)=>Task.CompletedTask,true,true);
+            Assert(output==null&&surface==null,"never control without a live video window");
             peer=null;peerName=null;
             if(ble){
                 CheckBluetooth();
@@ -128,7 +118,7 @@ internal partial class Wizard {
                 for(int i=0;i<100&&!radio.Advertising;i++)Spin(100);
                 Console.WriteLine("BLE: "+radio.Status);
                 Assert(radio.Advertising&&radio.Running,"Windows started real BLE HID advertising");
-                Assert(output==null&&!pad.IsEnabled,"advertising alone cannot activate input");
+                Assert(output==null&&surface==null,"advertising alone cannot activate input");
                 StopControl();Spin(300);
                 Assert(!radio.Running&&radio.Error==null,"stop advertising without error");
                 StartControl();
@@ -137,6 +127,69 @@ internal partial class Wizard {
             }
         }finally{CloseControl();Spin(200);}
         Assert(control==null&&output==null&&!radio.Running&&!controlTimer.IsEnabled,"closing panel stops radio and timer");
+    }
+    NativePoint simulatedCursor;
+    bool GetCursorPos(out NativePoint p){p=simulatedCursor;return true;}
+    bool SetCursorPos(int x,int y){simulatedCursor=new NativePoint(x,y);return true;}
+    void ProjectionChecks(){
+        var initial=new NativePoint(415,238);
+        simulatedCursor=initial;
+        var sent=new List<byte[]>();
+        Func<byte,byte[],Task> send=(kind,bytes)=>{sent.Add(bytes);return Task.CompletedTask;};
+        Action activate=()=>{
+            control.Activate();Spin(90);
+            // Tests run offscreen. Simulate foreground ownership without taking focus from desktop apps.
+            foreground=()=>surfaceHandle;
+            EnterProjection(send,true,true);Spin(160);
+            Assert(CanInput()&&!control.IsVisible&&surface.Cursor==Cursors.None,"input follows projection, pairing dialog hidden: "+controlMessage);
+        };
+        activate();
+        NativeRect actual,client;
+        Assert(VideoBounds(out client)&&GetWindowRect(surfaceHandle,out actual)&&client.Equals(actual),"input covers client area only");
+        Assert(GetWindow(surfaceHandle,4)==air.Window,"input belongs to the receiver HWND");
+        Assert(simulatedCursor.Equals(anchor),"cursor centers on video when armed");
+        surface.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=Mouse.MouseMoveEvent});
+        Assert(sent.Count==0,"centering never sends a movement");
+        simulatedCursor=new NativePoint(anchor.X+7,anchor.Y-3);
+        surface.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice,Environment.TickCount){RoutedEvent=Mouse.MouseMoveEvent});
+        Assert(simulatedCursor.Equals(anchor),"mouse move recenters the pointer");
+        Assert(sent.Last().SequenceEqual(new byte[]{0,7,253,0}),"relative HID motion from screen coordinates");
+        var wheel=new MouseWheelEventArgs(Mouse.PrimaryDevice,Environment.TickCount,-120){RoutedEvent=Mouse.MouseWheelEvent};
+        surface.RaiseEvent(wheel);
+        Assert(wheel.Handled&&sent.Last()[3]==255,"wheel over projection");
+        var down=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Mouse.MouseDownEvent};
+        surface.RaiseEvent(down);
+        Assert(down.Handled&&sent.Last()[0]==1&&surface.IsMouseCaptured,"button down captures drag");
+        ForwardMotion(new NativePoint(anchor.X+10,anchor.Y));
+        Assert(sent.Last().SequenceEqual(new byte[]{1,10,0,0}),"drag moves with held button");
+        var up=new MouseButtonEventArgs(Mouse.PrimaryDevice,Environment.TickCount,MouseButton.Left){RoutedEvent=Mouse.MouseUpEvent};
+        surface.RaiseEvent(up);
+        Assert(up.Handled&&sent.Last()[0]==0&&!surface.IsMouseCaptured,"button released over projection");
+        var original=bounds;
+        Assert(SetWindowPos(air.Window,IntPtr.Zero,-12500,-12100,590,340,0x14),"external receiver accepts resize");
+        for(int i=0;i<40&&CanInput();i++){
+            Spin(50);
+            if(VideoBounds(out client)&&!original.Equals(client)&&GetWindowRect(surfaceHandle,out actual)&&client.Equals(actual))break;
+        }
+        if(!CanInput())Console.WriteLine("Input interrupted during resize: layer="+(surface!=null)+", visible="+VideoAvailable()+", message="+controlMessage);
+        Assert(CanInput()&&VideoBounds(out client)&&!original.Equals(client)&&GetWindowRect(surfaceHandle,out actual)&&client.Equals(actual),"follows move, resize and orientation change");
+        var key=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(surface),Environment.TickCount,Key.A);
+        key.RoutedEvent=Keyboard.PreviewKeyDownEvent;surface.RaiseEvent(key);
+        Assert(key.Handled&&sent.Last()[2]==4,"typing on projection");
+        var esc=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(surface),Environment.TickCount,Key.Escape);
+        esc.RoutedEvent=Keyboard.PreviewKeyDownEvent;surface.RaiseEvent(esc);Spin(120);
+        Assert(esc.Handled&&output==null&&surface==null&&control.IsVisible&&!follow.IsEnabled&&sent.Last().All(b=>b==0),"Escape restores pairing and releases keys");
+        Assert(simulatedCursor.Equals(initial),"Escape returns the PC pointer to its original position");
+        activate();
+        output.Input.Button(1,true);
+        foreground=()=>IntPtr.Zero;Spin(170);
+        Assert(output==null&&surface==null&&sent[sent.Count-2].All(b=>b==0),"focus loss releases held mouse");
+        activate();
+        ShowWindowAsync(air.Window,6);Spin(200);
+        Assert(surface==null&&output==null&&!follow.IsEnabled,"minimize pauses forwarding");
+        ShowWindowAsync(air.Window,9);Spin(200);
+        Assert(surface==null&&output==null,"restore does not resume control");
+        activate();
     }
     static int AirChecks(bool live,bool pairing,bool ble){
         Application.Current.ShutdownMode=ShutdownMode.OnExplicitShutdown;
@@ -184,12 +237,15 @@ internal partial class Wizard {
             Assert(w.air.Streaming&&w.airFocus.Visibility==Visibility.Visible,"active receiver window recognized");
             w.ToggleAirPin();Assert(IsPinned(w.air.Window),"pin iPhone projection");
             w.ToggleAirPin();Assert(!IsPinned(w.air.Window),"unpin iPhone projection");
-            w.OpenControl();
-            w.ToggleAll();Spin(200);Assert(w.concealed&&!IsWindowVisible(w.air.Window)&&w.control==null,"boss key hides iPhone projection and closes control panel");
+            w.OpenControl();w.ProjectionChecks();
+            w.ToggleAll();Spin(200);Assert(w.concealed&&!IsWindowVisible(w.air.Window)&&w.control==null&&w.surface==null&&w.output==null,"boss key hides iPhone projection and closes control panel");
             w.ToggleAll();Spin(200);Assert(!w.concealed&&IsWindowVisible(w.air.Window),"boss key restores iPhone projection");
             w.Draw("air-active");
+            w.OpenControl();w.control.Activate();Spin(90);
+            w.EnterProjection((id,data)=>Task.CompletedTask,true,true);Spin(120);
+            Assert(w.CanInput(),"control can resume after restoring receiver");
             mock.CloseMainWindow();Spin(600);w.AirTick();
-            Assert(w.air==null,"closing receiver window cleans up state");
+            Assert(w.air==null&&w.control==null&&w.surface==null&&w.output==null&&!w.follow.IsEnabled,"closing receiver during control cleans up state");
         }finally{w.StopAir();}
         if(live){
             w.CheckBluetooth();
@@ -206,7 +262,6 @@ internal partial class Wizard {
                 Console.WriteLine("READY "+w.air.Name);Console.Out.Flush();
                 w.UpdateAir();
                 Assert(w.airName.Text==w.air.Name&&w.airCode.Text.Replace(" ","")==w.air.Pin,"name and pairing code shown only in local UI");
-                int pid=w.air.Client.Id;
                 if(pairing){
                     PairCheck(w.air,"wrong");
                     for(int i=0;i<20&&w.air!=null&&!w.air.PairRejected;i++)Spin(100);
@@ -215,8 +270,14 @@ internal partial class Wizard {
                     Assert(w.air!=null&&!w.air.PairRejected&&!w.air.Streaming,"retry clears rejection without claiming video");
                 }
                 Spin(700);
-                w.StopAir();Spin(400);
-                Assert(w.air==null&&!Process.GetProcessesByName("uxplay").Any(q=>q.Id==pid),"receiver stopped");
+                // Monitor the original Windows process handle, including asynchronous job teardown.
+                using(var receiver=Process.GetProcessById(w.air.Client.Id)){
+                    var handle=receiver.Handle;
+                    var elapsed=Stopwatch.StartNew();
+                    w.StopAir();
+                    Assert(w.air==null&&receiver.WaitForExit(5000),"receiver stopped");
+                    Console.WriteLine("Receiver exit confirmed after "+elapsed.ElapsedMilliseconds+" ms");
+                }
                 Assert(w.airCode.Text=="— — — —"&&w.airAudioBox.IsEnabled,"reset PIN and options");
                 w.airSound=false;w.airSoftware=true;w.StartAir();
                 for(int i=0;i<400&&w.air!=null&&!w.air.Ready;i++)Spin(100);

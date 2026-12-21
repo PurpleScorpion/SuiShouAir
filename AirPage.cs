@@ -142,7 +142,7 @@ internal partial class Wizard {
         airName.Text=ready?a.Name:a==null?"iPhone 屏幕镜像":"正在准备接收端…";
         airCode.Visibility=ready&&!live?Visibility.Visible:Visibility.Collapsed;
         airCode.Text=ready&&!live?string.Join(" ",a.Pin.ToCharArray()):"— — — —";
-        airStatus.Text=live?"画面已连接，请在手机上操作":ready?"选择此名称，按提示输入下方验证码":a==null?"无线接收画面与声音，无需安装手机 App":"正在解压并校验组件，请稍候";
+        airStatus.Text=live?(output!=null?"正在反控，按 Esc 暂停":"画面已连接，可开启蓝牙反控"):ready?"选择此名称，按提示输入下方验证码":a==null?"无线接收画面与声音，无需安装手机 App":"正在解压并校验组件，请稍候";
         airTip.Text=airFault!=""?airFault:airMessage!=""?airMessage:live?
             (a.AudioIssue?"未能播放声音。请检查 Windows 默认音频设备。":"手机点「停止镜像」或在此结束。老板键隐藏窗口后声音仍会播放。"):
             ready&&a.PairRejected?"验证未通过。请核对上方四位码后重试。若反复提示，请复制诊断信息。":

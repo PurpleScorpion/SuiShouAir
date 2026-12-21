@@ -44,7 +44,7 @@ if($Test){
     Copy-Item -LiteralPath '.\test-pairing.py' -Destination $Cache
     $opt+=@('/define:TEST','/target:exe',"/out:$Cache\Check.exe","Tests.cs")
 }else{$opt+=@('/target:winexe',"/out:$exe")}
-$opt+=@('BluetoothCheck.cs','HidInput.cs','HidQueue.cs','Control.cs','AirReceiver.cs','AirPage.cs','Main.cs','Tray.cs',$hashSource)
+$opt+=@('BluetoothCheck.cs','HidInput.cs','HidQueue.cs','Control.cs','ProjectionInput.cs','AirReceiver.cs','AirPage.cs','Main.cs','Tray.cs',$hashSource)
 & "$fx\csc.exe" @opt
 if($LASTEXITCODE -ne 0){throw 'Compilation failed'}
 
