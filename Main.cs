@@ -13,8 +13,8 @@ using System.Windows.Media;
 [assembly: AssemblyProduct("SuiShouAir")]
 [assembly: AssemblyDescription("iPhone 与 iPad 无线镜像接收端")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.2")]
-[assembly: AssemblyInformationalVersion("1.0.0-beta.2")]
+[assembly: AssemblyFileVersion("1.0.0.3")]
+[assembly: AssemblyInformationalVersion("1.0.0-beta.3")]
 
 internal partial class Wizard {
     static readonly string DisplayVersion="v"+typeof(Wizard).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
@@ -31,7 +31,7 @@ internal partial class Wizard {
                 timer.Tick+=delegate{dummy.Close();};timer.Start();return app.Run(dummy);
             }
             bool pairing=Array.IndexOf(args,"pairing")>=0;
-            return AirChecks(pairing||Array.IndexOf(args,"receiver")>=0,pairing);
+            return AirChecks(pairing||Array.IndexOf(args,"receiver")>=0,pairing,Array.IndexOf(args,"ble")>=0);
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
 #else
         try{
@@ -73,8 +73,9 @@ internal partial class Wizard {
             try{Process.Start(new ProcessStartInfo(Repo){UseShellExecute=true});}
             catch(Exception){Note("无法打开浏览器，请手动访问右侧网址。");}
         };
-        win.Closed+=delegate{closed=true;StopAir();};
+        win.Closed+=delegate{closed=true;CloseControl();StopAir();};
         AirSetup();
+        SetupControl();
     }
     void Help(bool open){
         Find<Grid>("MainContent").IsEnabled=!open;

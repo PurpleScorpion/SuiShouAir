@@ -92,6 +92,7 @@ internal partial class Wizard {
         StopAir();
     }
     void StopAir(){
+        if(air!=null)CloseControl();
         airWatch.Stop();
         var old=air;air=null;
         if(old!=null&&airFault==""&&airMessage=="")airMessage="接收已停止。再次接收时请确认新名称和验证码。";
@@ -118,8 +119,7 @@ internal partial class Wizard {
         if(btPending)return;
         btPending=true;Note("正在检查本机蓝牙外设能力…",false);
         try{
-            var check=BluetoothCheck.Run();
-            btSummary=await Task.WhenAny(check,Task.Delay(6500))==check?await check:"蓝牙检查超时，可稍后重试。";
+            await PrepareHid();
         }catch(Exception){btSummary="系统未提供蓝牙自检结果，请检查蓝牙开关及驱动。";}
         finally{btPending=false;}
         if(!closed)Note(btSummary,false);
@@ -128,7 +128,7 @@ internal partial class Wizard {
         return "随手投屏 Air "+DisplayVersion+"\r\nWindows x64 / "+Environment.OSVersion.Version+
             "\r\nUxPlay 1.73.7-pin1 · "+AirState()+" · "+(airSound?"声音开启":"静音")+" · "+(airSoftware?"软件解码":"自动解码")+
             "\r\n服务发现 "+(air!=null&&air.Ready?"已注册":"未注册")+" · 视频 "+(air!=null&&air.VideoStarted?"已收到":"未收到")+
-            "\r\n蓝牙自检 "+btSummary+"\r\n"+airFault+airMessage+"\r\niPhone 型号 / iOS 版本 / 出现问题的步骤：";
+            "\r\n蓝牙自检 "+btSummary+"\r\n蓝牙反控 "+controlSummary+"\r\n"+airFault+airMessage+"\r\niPhone 型号 / iOS 版本 / 出现问题的步骤：";
     }
     void CopyAirReport(){
         try{Clipboard.SetText(AirReport());Note("诊断信息已复制，不含 IP、手机名称或验证码。",false);}
@@ -147,7 +147,7 @@ internal partial class Wizard {
             (a.AudioIssue?"未能播放声音。请检查 Windows 默认音频设备。":"手机点「停止镜像」或在此结束。老板键隐藏窗口后声音仍会播放。"):
             ready&&a.PairRejected?"验证未通过。请核对上方四位码后重试。若反复提示，请复制诊断信息。":
             ready?"找不到电脑？检查是否在同一局域网，避开访客 Wi-Fi，确认防火墙允许接收端。验证失败可停止后重试。":
-            "只接收画面与声音，不支持反向控制。建议先用照片或自录视频测试，部分视频应用可能限制镜像。";
+            "镜像无需蓝牙。想用电脑鼠标和键盘操作手机，可点「蓝牙反控」按提示配对。";
         airTip.Foreground=C(airFault!=""?"A34A1B":"486564");
         airAudioBox.IsEnabled=airSoftwareBox.IsEnabled=a==null;
         airFocus.Visibility=live?Visibility.Visible:Visibility.Collapsed;

@@ -37,13 +37,14 @@ $sha=(Get-FileHash -LiteralPath $runtime).Hash
 [IO.File]::WriteAllText($hashSource,'internal static class ReceiverBuild { public const string ArchiveHash="'+$sha+'"; }')
 $md="$env:windir\System32\WinMetadata"
 $opt+=@("/resource:$dns,air-dnssd.dll","/r:$fx\System.Runtime.dll","/r:$fx\System.Runtime.InteropServices.WindowsRuntime.dll","/r:$md\Windows.Foundation.winmd","/r:$md\Windows.Devices.winmd")
+$opt+=@("/r:$md\Windows.Storage.winmd",'/resource:Control.xaml,control.xaml','/utf8output')
 if(!$Test){$opt+="/resource:$runtime,air.zip"}
 $opt+=@('/win32icon:Air.ico','/win32manifest:Air.manifest')
 if($Test){
     Copy-Item -LiteralPath '.\test-pairing.py' -Destination $Cache
     $opt+=@('/define:TEST','/target:exe',"/out:$Cache\Check.exe","Tests.cs")
 }else{$opt+=@('/target:winexe',"/out:$exe")}
-$opt+=@('BluetoothCheck.cs','AirReceiver.cs','AirPage.cs','Main.cs','Tray.cs',$hashSource)
+$opt+=@('BluetoothCheck.cs','HidInput.cs','HidQueue.cs','Control.cs','AirReceiver.cs','AirPage.cs','Main.cs','Tray.cs',$hashSource)
 & "$fx\csc.exe" @opt
 if($LASTEXITCODE -ne 0){throw 'Compilation failed'}
 

@@ -143,6 +143,7 @@ internal partial class Wizard {
         toggleItem.Text=(concealed?"恢复窗口":"隐藏窗口")+(hotId==0?"":"     "+HotText);
     }
     void OnClosing(object sender,CancelEventArgs e){
+        CloseControl();
         if(quit||sessionEnding||tray==null||!tray.Visible)return;
         e.Cancel=true;
         win.Dispatcher.BeginInvoke((Action)delegate{
@@ -208,6 +209,7 @@ internal partial class Wizard {
     }
     void ToggleAll(){
         if(concealed){Uncover(true);return;}
+        CloseControl();
         previousFocus=GetForegroundWindow();HideVisible();
         if(hidden.Count==0 && air==null){ShowMain();return;}
         concealed=true;hideGuard.Start();UpdateTray();

@@ -1,0 +1,52 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="蓝牙反控  ·  随手投屏 Air" Width="528" Height="606" MinWidth="478" MinHeight="470"
+    WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Background="#F4F8F9"
+    FontFamily="Microsoft YaHei UI" FontSize="14" Foreground="#102D39" UseLayoutRounding="True"
+    TextOptions.TextFormattingMode="Display">
+ <Grid Background="#F4F8F9">
+ <Grid Margin="22,15,22,16">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <DockPanel Margin="0,0,0,14">
+   <Button Name="Power" DockPanel.Dock="Right" Background="#08796B" Foreground="White" Content="开启蓝牙广播"/>
+   <StackPanel Orientation="Horizontal">
+    <TextBlock FontSize="21" FontWeight="Bold" VerticalAlignment="Center">蓝牙反控</TextBlock>
+    <Border CornerRadius="6" Margin="10,0,0,0" Padding="8,3" Background="#DCEFEA" VerticalAlignment="Center">
+     <TextBlock FontSize="12" Foreground="#11685D">实验功能</TextBlock>
+    </Border>
+   </StackPanel>
+  </DockPanel>
+  <Border Grid.Row="1" Background="White" CornerRadius="14" BorderBrush="#DAE6E8" BorderThickness="1" Padding="16,13">
+   <StackPanel>
+    <DockPanel>
+     <TextBlock FontWeight="SemiBold" Foreground="#396369" VerticalAlignment="Center" Text="电脑蓝牙名称"/>
+     <TextBlock Name="Local" Margin="12,0,0,0" Foreground="#086A60" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontWeight="Bold"/>
+    </DockPanel>
+    <TextBlock Margin="0,9,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap">1　打开两端蓝牙，点「开启蓝牙广播」，附近设备可发现电脑。</TextBlock>
+    <TextBlock Margin="0,4,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap">2　iPhone「设置 → 辅助功能 → 触控 → 辅助触控」打开开关，再点「设备 → 蓝牙设备」，选择这台电脑。</TextBlock>
+    <TextBlock Margin="0,4,0,0" FontSize="13" LineHeight="21" TextWrapping="Wrap">3　仅确认自己发起的系统配对。核对下方手机名称后开始控制。</TextBlock>
+   </StackPanel>
+  </Border>
+  <DockPanel Grid.Row="2" Margin="1,13">
+   <Button Name="Arm" DockPanel.Dock="Right" IsEnabled="False" Content="开始控制" Margin="12,0,0,0"/>
+   <StackPanel VerticalAlignment="Center">
+    <TextBlock Name="State" Text="广播已关闭" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontWeight="SemiBold" FontSize="15"/>
+    <TextBlock Name="Detail" Text="蓝牙配对与屏幕镜像相互独立" Foreground="#49686E" Margin="0,4,0,0" FontSize="12" TextWrapping="Wrap"/>
+   </StackPanel>
+  </DockPanel>
+  <Border Name="Pad" Grid.Row="3" CornerRadius="16" Focusable="True" IsEnabled="False" Background="#DFEBED"
+          KeyboardNavigation.IsTabStop="False" InputMethod.IsInputMethodEnabled="False" ClipToBounds="True" Padding="8">
+   <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
+    <Viewbox Height="32" Margin="0,0,0,7">
+     <Path Data="M4 2 L4 27 L11 21 L17 32 L22 29 L16 18 L26 18 Z" Fill="#12A58C" Stroke="#0C746A" StrokeThickness="1.4" StrokeLineJoin="Round"/>
+    </Viewbox>
+    <TextBlock Name="PadTitle" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center">触控板</TextBlock>
+    <TextBlock Name="PadHint" FontSize="13" Foreground="#416569" HorizontalAlignment="Center" Margin="0,6,0,0">开始控制后，在这里移动鼠标或使用键盘</TextBlock>
+   </StackPanel>
+  </Border>
+  <TextBlock Grid.Row="4" TextWrapping="Wrap" FontSize="12" Foreground="#43646A" LineHeight="19" Margin="1,11,1,0">按 Esc 或切换窗口暂停。关闭本面板会停止广播。请勿输入密码或验证码。</TextBlock>
+ </Grid>
+ </Grid>
+</Window>

@@ -129,6 +129,7 @@
      </Border>
      <DockPanel Margin="1,8,1,3">
       <Button Name="Bt" DockPanel.Dock="Right" Content="蓝牙自检" Style="{StaticResource TextButton}" ToolTip="可选，只检查此电脑的蓝牙外设能力。镜像无需蓝牙。"/>
+      <Button Name="Remote" DockPanel.Dock="Right" Content="蓝牙反控" Padding="13,5" MinHeight="31" Margin="0,0,7,0" FontSize="13" ToolTip="打开鼠标和键盘面板，需手动开启广播并确认配对。"/>
       <StackPanel Orientation="Horizontal">
        <CheckBox Name="AirAudio" IsChecked="True" Content="在电脑播放声音" Margin="0,0,26,0"/>
        <CheckBox Name="AirSoftware" Content="软件解码" ToolTip="若画面异常，停止接收后勾选再试。"/>
@@ -156,7 +157,8 @@
       <TextBlock Text="停止接收后重试，核对新的名称和验证码。先试照片或自录视频。部分受保护内容无法镜像。黑屏时可改用软件解码，声音异常时检查电脑默认输出设备。"/>
       <TextBlock Text="隐藏与退出" FontWeight="Bold" Margin="0,14,0,4"/>
       <TextBlock Text="老板键隐藏窗口，声音继续播放。关闭主窗口后可从托盘恢复。手机点「停止镜像」或电脑点「结束投屏」断开。"/>
-      <TextBlock Text="蓝牙自检只检查电脑能力，不配对、不控制手机。诊断信息不含 IP、名称和验证码。" Margin="0,14,0,10" Foreground="#43646A" FontSize="13"/>
+      <TextBlock Text="蓝牙反控（实验）" FontWeight="Bold" Margin="0,14,0,4"/>
+      <TextBlock Text="点「蓝牙反控」后按提示配对。核对手机名称后点「开始控制」，在触控板内移动、点击或打字。按 Esc 暂停，关闭反控面板停止广播。蓝牙自检不会启动广播。"/>
       <Button HorizontalAlignment="Right" Name="CloseHelp" Content="知道了" Background="#08796B" Foreground="White"/>
      </StackPanel>
     </ScrollViewer>
