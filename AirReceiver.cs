@@ -10,7 +10,6 @@ using Microsoft.Win32.SafeHandles;
 
 // Only owns the independently launched AirPlay receiver.
 internal sealed class AirReceiver : IDisposable {
-    const string ArchiveHash="4AD8D1D772687FCD0CBF0C5EBD0EE04FE7D9F09666545B185750413C440E3E55";
     public readonly string Name,Pin;
     public Process Client {get;private set;}
     public bool Ready {get;private set;}
@@ -18,6 +17,7 @@ internal sealed class AirReceiver : IDisposable {
     public bool VideoStarted {get;private set;}
     public bool AudioIssue {get;private set;}
     public bool PairRequested {get;private set;}
+    public bool PairRejected {get;private set;}
     public int Port {get;private set;}
     public string Failure {get;private set;}
     public readonly bool Sound,Software;
@@ -38,16 +38,16 @@ internal sealed class AirReceiver : IDisposable {
     }
     static Stream Archive(){
 #if TEST
-        return File.OpenRead(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"uxplay-windows.zip"));
+        return File.OpenRead(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"air-pin.zip"));
 #else
         return typeof(AirReceiver).Assembly.GetManifestResourceStream("air.zip");
 #endif
     }
     public static string Prepare(string cache){
-        string root=Path.Combine(cache,"AirPlay-1.73.7-103");
+        string root=Path.Combine(cache,"AirPlay-1.73.7-103-pin1");
         string bin=Path.Combine(root,"bin");
         using(var file=Archive()){
-            if(file==null||Hash(file)!=ArchiveHash)throw new InvalidDataException("接收组件校验失败，请重新解压完整测试包。");
+            if(file==null||Hash(file)!=ReceiverBuild.ArchiveHash)throw new InvalidDataException("接收组件校验失败，请重新解压完整测试包。");
             file.Position=0;
             using(var zip=new ZipArchive(file,ZipArchiveMode.Read)){
                 foreach(var entry in zip.Entries){
@@ -116,7 +116,11 @@ internal sealed class AirReceiver : IDisposable {
     static bool Relevant(string s){
         return s.StartsWith("SSM-DNS ")||s.Contains("PAIR-PIN-START")||s.Contains("Begin streaming to GStreamer video")||
             s.Contains("lost connection with client")||s.Contains("GStreamer error")||s.Contains("End-Of-Stream (video)")||
-            s.Contains("dnssd_register_")||s.Contains("authentication failed")||s.Contains("pin failed")||s.Contains("incorrect PIN");
+            s.Contains("dnssd_register_")||s.Contains("Client Authentication Failure")||PairError(s);
+    }
+    static bool PairError(string s){
+        return s.Contains("authentication failed")||s.Contains("pin failed")||s.Contains("incorrect PIN")||
+            s.Contains("failed to create user")||s.Contains("Incorrect pair-verify signature");
     }
     public void Receive(string s){
         if(s.StartsWith("SSM-DNS ")){
@@ -125,12 +129,14 @@ internal sealed class AirReceiver : IDisposable {
             if(m.Groups[1].Value=="airplay"){mirror=true;Port=int.Parse(m.Groups[2].Value);}else raop=true;
             Ready=raop&&mirror;
         }else if(s.Contains("dnssd_register_"))Failure="无法广播接收名称。请检查当前网络能否使用局域网设备发现。";
-        else if(s.Contains("PAIR-PIN-START"))PairRequested=true;
-        else if(s.Contains("Begin streaming to GStreamer video"))VideoStarted=true;
+        else if(s.Contains("PAIR-PIN-START")){PairRequested=true;PairRejected=false;}
+        else if(s.Contains("Client Authentication Failure (client_proof_len"))Failure="配对数据格式不兼容。请复制诊断信息并反馈手机型号和系统版本。";
+        else if(s.Contains("Client Authentication Failure"))PairRejected=true;
+        else if(s.Contains("Begin streaming to GStreamer video")){VideoStarted=true;PairRejected=false;}
         else if(s.Contains("GStreamer error (audio)"))AudioIssue=true;
         else if(s.Contains("GStreamer error (video)")&&!s.Contains("Output window was closed"))Failure="画面解码失败。请勾选「软件解码」后重试，并先用照片测试。";
         else if(s.Contains("lost connection with client"))Failure="与手机的连接已中断，请检查 Wi-Fi 后重新开始接收。";
-        else if(s.Contains("authentication failed")||s.Contains("pin failed")||s.Contains("incorrect PIN"))Failure="配对未通过。重新开始接收后，请使用新验证码。";
+        else if(PairError(s))Failure="配对未通过。重新开始接收后，请使用新验证码。";
         else if(s.Contains("End-Of-Stream (video)")||s.Contains("Output window was closed"))Ended=true;
     }
     public bool Ended;

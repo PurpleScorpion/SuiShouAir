@@ -13,8 +13,8 @@ using System.Windows.Media;
 [assembly: AssemblyProduct("SuiShouAir")]
 [assembly: AssemblyDescription("iPhone 与 iPad 无线镜像接收端")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.0.0-beta.1")]
+[assembly: AssemblyFileVersion("1.0.0.2")]
+[assembly: AssemblyInformationalVersion("1.0.0-beta.2")]
 
 internal partial class Wizard {
     static readonly string DisplayVersion="v"+typeof(Wizard).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
@@ -30,7 +30,8 @@ internal partial class Wizard {
                 var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(25)};
                 timer.Tick+=delegate{dummy.Close();};timer.Start();return app.Run(dummy);
             }
-            return AirChecks(Array.IndexOf(args,"receiver")>=0);
+            bool pairing=Array.IndexOf(args,"pairing")>=0;
+            return AirChecks(pairing||Array.IndexOf(args,"receiver")>=0,pairing);
         }catch(Exception e){Console.Error.WriteLine(e);return 1;}
 #else
         try{

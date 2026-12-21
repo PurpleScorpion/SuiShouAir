@@ -89,6 +89,10 @@ API int DNSServiceRegister(Service **out,uint32_t flags,uint32_t iface,
     if(flags||iface||domain||host||cb||ctx||!out||!name||!type||!port||!txt||
        (strcmp(type,"_airplay._tcp")&&strcmp(type,"_raop._tcp")))return -65540;
     *out=NULL;
+#ifdef TEST_NO_BROADCAST
+    fprintf(stderr,"SSM-DNS %s %u 0\n",type,ntohs(port));fflush(stderr);
+    return 0;
+#endif
     HMODULE dll=LoadLibraryExW(L"dnsapi.dll",NULL,LOAD_LIBRARY_SEARCH_SYSTEM32);
     if(!dll)return -65544;
     Construct create=(Construct)(void*)GetProcAddress(dll,"DnsServiceConstructInstance");

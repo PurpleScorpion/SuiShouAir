@@ -1,7 +1,8 @@
 #Requires -Version 7.0
-param([string]$Cache=(Join-Path $PSScriptRoot '.build'),[switch]$Test,[switch]$Package)
+param([string]$Cache=(Join-Path $PSScriptRoot '.build'),[switch]$Test,[switch]$Package,[switch]$NoBroadcast)
 $ErrorActionPreference='Stop'
 if($Test -and $Package){throw 'Build tests separately'}
+if($NoBroadcast -and !$Test){throw 'NoBroadcast is only for tests'}
 $Cache=[IO.Path]::GetFullPath($Cache)
 Set-Location -LiteralPath $PSScriptRoot
 $null=New-Item -ItemType Directory -Path $Cache -Force
@@ -12,18 +13,37 @@ $product="随手投屏 Air v$version"
 $exe=Join-Path $Cache "$product.exe"
 $opt=@('/nologo','/platform:x64','/optimize+','/codepage:65001',"/r:$fx\WPF\WindowsBase.dll","/r:$fx\WPF\PresentationCore.dll","/r:$fx\WPF\PresentationFramework.dll","/r:$fx\System.Xaml.dll","/r:$fx\System.IO.Compression.dll","/r:$fx\System.IO.Compression.FileSystem.dll",'/resource:Main.xaml,air.xaml','/r:System.Windows.Forms.dll','/r:System.Drawing.dll')
 $dns=Join-Path $Cache 'air-dnssd.dll'
-& gcc -m64 -shared -Wall -Wextra -Werror -O2 '-Wl,--no-insert-timestamp' -o $dns air-dnssd.c -lws2_32
+$dnsFlags=@()
+if($NoBroadcast){$dnsFlags+='-DTEST_NO_BROADCAST'}
+& gcc -m64 -shared -Wall -Wextra -Werror -O2 '-Wl,--no-insert-timestamp' @dnsFlags -o $dns air-dnssd.c -lws2_32
 if($LASTEXITCODE){throw 'Windows DNS-SD adapter compilation failed'}
 $airZip=Join-Path $Cache 'uxplay-windows.zip'
 $airBase='https://github.com/mbologna/uxplay-windows/releases/download/v1.0.3%2Bup1.73.7'
 if(!(Test-Path -LiteralPath $airZip)){Invoke-WebRequest "$airBase/uxplay-windows.zip" -OutFile $airZip}
 if((Get-FileHash -LiteralPath $airZip).Hash -ne '4AD8D1D772687FCD0CBF0C5EBD0EE04FE7D9F09666545B185750413C440E3E55'){throw 'AirPlay runtime checksum mismatch'}
+$source=Join-Path $Cache 'UxPlay-1.73.7-source.tar.gz'
+if(!(Test-Path -LiteralPath $source)){Invoke-WebRequest "$airBase/UxPlay-1.73.7-source.tar.gz" -OutFile $source}
+& "$PSScriptRoot/build-receiver.ps1" -Cache $Cache
+# Keep the original, verified runtime intact. Replace only the receiver in the embedded copy.
+$runtime=Join-Path $Cache 'air-pin.zip'
+Copy-Item -LiteralPath $airZip -Destination $runtime -Force
+$zip=[IO.Compression.ZipFile]::Open($runtime,'Update')
+try{
+    $zip.GetEntry('bin/uxplay.exe').Delete()
+    $null=[IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$Cache/uxplay.exe",'bin/uxplay.exe')
+}finally{$zip.Dispose()}
+$hashSource=Join-Path $Cache 'ReceiverHash.cs'
+$sha=(Get-FileHash -LiteralPath $runtime).Hash
+[IO.File]::WriteAllText($hashSource,'internal static class ReceiverBuild { public const string ArchiveHash="'+$sha+'"; }')
 $md="$env:windir\System32\WinMetadata"
 $opt+=@("/resource:$dns,air-dnssd.dll","/r:$fx\System.Runtime.dll","/r:$fx\System.Runtime.InteropServices.WindowsRuntime.dll","/r:$md\Windows.Foundation.winmd","/r:$md\Windows.Devices.winmd")
-if(!$Test){$opt+="/resource:$airZip,air.zip"}
+if(!$Test){$opt+="/resource:$runtime,air.zip"}
 $opt+=@('/win32icon:Air.ico','/win32manifest:Air.manifest')
-if($Test){$opt+=@('/define:TEST','/target:exe',"/out:$Cache\Check.exe","Tests.cs")}else{$opt+=@('/target:winexe',"/out:$exe")}
-$opt+=@('BluetoothCheck.cs','AirReceiver.cs','AirPage.cs','Main.cs','Tray.cs')
+if($Test){
+    Copy-Item -LiteralPath '.\test-pairing.py' -Destination $Cache
+    $opt+=@('/define:TEST','/target:exe',"/out:$Cache\Check.exe","Tests.cs")
+}else{$opt+=@('/target:winexe',"/out:$exe")}
+$opt+=@('BluetoothCheck.cs','AirReceiver.cs','AirPage.cs','Main.cs','Tray.cs',$hashSource)
 & "$fx\csc.exe" @opt
 if($LASTEXITCODE -ne 0){throw 'Compilation failed'}
 
@@ -47,9 +67,10 @@ if($Package){
     if((Get-FileHash -LiteralPath $file).Hash -ne $src[2]){throw "Source checksum mismatch: $file"}
     Copy-Item -LiteralPath $file -Destination $sources
  }
- Copy-Item -LiteralPath '.\air-dnssd.c','.\LICENSE','.\AirPlay.md' -Destination $sources
+ Copy-Item -LiteralPath '.\air-dnssd.c','.\LICENSE','.\AirPlay.md','.\uxplay-pin.patch','.\build-receiver.ps1' -Destination $sources
  tar.exe -xf $airZip -C $sources LICENSE-UxPlay.txt README-UxPlay.md VERSIONS.txt
  if($LASTEXITCODE){throw 'Missing receiver license files'}
+ Add-Content -LiteralPath "$sources/VERSIONS.txt" -Value "SuiShouAir PIN backport 60e6430, uxplay.exe SHA-256 $((Get-FileHash "$Cache/uxplay.exe").Hash)"
  Copy-Item -LiteralPath '.\第三方声明.txt' -Destination $portable
  [IO.File]::WriteAllText((Join-Path $portable 'SHA256.txt'),"$hash  $product.exe"+[Environment]::NewLine)
  $bundle=Join-Path $Cache "$product.zip"

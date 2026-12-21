@@ -1,0 +1,75 @@
+UxPlay 1.73.7 / SuiShouAir, 2026-12-21, GPL-3.0
+Backport PIN fixes from FDH2/UxPlay:
+  60e643008adb7bdd8eb324ada63dc766af041841 proof size and buffer cleanup
+  28ed70a9876fe3f5864479f4e0d07abe4678383a leading zero handling
+  9c7af37f01393ce28e659a76a4bf1c5a3ae2ac0a correct salt offset
+  3c4fb2a0013acc627911c221c8f68f12e9ff32e9 session check
+
+--- a/lib/pairing.h
++++ b/lib/pairing.h
+@@ -30,3 +30,3 @@
+ #define SRP_NG SRP_NG_2048
+-#define SRP_M2_SIZE 64
++#define SRP_PROOF_SIZE 20
+ #define SRP_PRIVATE_KEY_SIZE 32
+--- a/lib/raop_handlers.h
++++ b/lib/raop_handlers.h
+@@ -346,3 +346,4 @@
+         plist_dict_set_item(res_root_node, "salt", res_salt_node);
++        free((void *)pk);
+         plist_to_bin(res_root_node, response_data, (uint32_t*) response_datalen);
+         plist_free(res_root_node);
+@@ -354,4 +355,3 @@
+         char *client_proof = NULL;
+-        unsigned char proof[64] = { '\0' };
+-        memset(proof, 0, sizeof(proof));
++        unsigned char proof[SRP_PROOF_SIZE] = { '\0' };
+         uint64_t client_pk_len = 0;
+@@ -362,2 +362,5 @@
+             logger_log(raop->logger, LOGGER_ERR, "Client Authentication Failure (client_proof_len %d invalid)", (int) client_proof_len);
++            plist_mem_free(client_proof);
++            plist_mem_free(client_pk);
++            plist_free(req_root_node);
+             goto authentication_failed;
+@@ -370,6 +373,6 @@
+         memcpy(proof, client_proof, sizeof(proof));
+-        free (client_proof);
++        plist_mem_free(client_proof);
+         int ret = srp_validate_proof(conn->session, raop->pairing, (const unsigned char *) client_pk,
+                                      (int) client_pk_len, proof, (int) client_proof_len, (int) sizeof(proof));
+-        free (client_pk);
++        plist_mem_free(client_pk);
+         plist_free(req_root_node);
+--- a/lib/pairing.c
++++ b/lib/pairing.c
+@@ -532,10 +532,13 @@
+                                        NULL, NULL);
+-    if (len_s != SRP_SALT_SIZE || len_v != SRP_VERIFIER_SIZE) {
++    /* Big integers omit leading zeroes. The session buffers are zeroed by calloc. */
++    int s_offset = SRP_SALT_SIZE - len_s;
++    int v_offset = SRP_VERIFIER_SIZE - len_v;
++    if (!srp_s || !srp_v || len_s <= 0 || len_v <= 0 || s_offset < 0 || v_offset < 0) {
++        free(srp_s);
++        free(srp_v);
+         return -3;
+     }
+-
+-    memcpy(session->srp->salt, srp_s, SRP_SALT_SIZE);
+-    memcpy(session->srp->verifier, srp_v, SRP_VERIFIER_SIZE);
+-
+-    *salt = (char *) session->srp->salt;
++    memcpy(session->srp->salt + s_offset, srp_s, len_s);
++    memcpy(session->srp->verifier + v_offset, srp_v, len_v);
++    *salt = (char *) session->srp->salt + s_offset;
+     *len_salt = len_s;
+@@ -549,2 +552,4 @@
+     *pk = (char *) srp_B;
++    free(srp_s);
++    free(srp_v);
+     *len_pk = len_B;
+@@ -558,2 +563,5 @@
+     int authenticated  = 0;
++    if (!session || !session->srp) {
++        return -1;
++    }
+     const unsigned char *B =  NULL;

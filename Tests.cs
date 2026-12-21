@@ -42,7 +42,18 @@ internal partial class Wizard {
             }
         }
     }
-    static int AirChecks(bool live){
+    static void PairCheck(AirReceiver receiver,string scenario){
+        var start=new ProcessStartInfo("python.exe","test-pairing.py "+scenario){
+            WorkingDirectory=dir,UseShellExecute=false,RedirectStandardInput=true};
+        using(var p=Process.Start(start)){
+            p.StandardInput.WriteLine(receiver.Port+" "+receiver.Pin);
+            p.StandardInput.Close();
+            for(int i=0;i<200&&!p.HasExited;i++)Spin(100);
+            if(!p.HasExited){p.Kill();throw new TimeoutException("Pairing timed out");}
+            Assert(p.ExitCode==0,"AirPlay PIN and pair-verify "+scenario);
+        }
+    }
+    static int AirChecks(bool live,bool pairing){
         Application.Current.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
         var w=new Wizard();
@@ -62,9 +73,17 @@ internal partial class Wizard {
         sim.Receive("SSM-DNS _airplay._tcp 45000 0");Assert(sim.Ready&&sim.Port==45000&&!sim.Streaming,"both services ready without video");
         w.air=sim;w.UpdateAir();w.Draw("waiting");
         Assert(w.airCode.Text.Replace(" ","")==sim.Pin&&!w.AirReport().Contains(sim.Name),"pairing code available locally");
-        w.StopAir();
         sim.Receive("client sent PAIR-PIN-START request");Assert(sim.PairRequested&&!sim.Streaming,"no false connection during verification");
+        sim.Receive("*** ERROR: Client Authentication Failure (client proof not validated)");
+        Assert(sim.PairRejected&&sim.Failure==null,"wrong code permits retry");
+        w.UpdateAir();w.Draw("retry");
+        Assert(w.airTip.Text.Contains("核对")&&w.AirReport().Contains("验证未通过"),"safe retry instructions and diagnostic");
+        w.StopAir();
+        var incompatible=new AirReceiver(true,false);
+        incompatible.Receive("*** ERROR: Client Authentication Failure (client_proof_len 20 invalid)");
+        Assert(incompatible.Failure!=null&&incompatible.Failure.Contains("不兼容"),"distinguish incompatible data from incorrect PIN");
         sim.Receive("Begin streaming to GStreamer video pipeline");Assert(sim.VideoStarted&&!sim.Streaming,"first video packet still awaits actual window");
+        Assert(!sim.PairRejected,"streaming clears the retry hint");
         sim.Receive("GStreamer error (audio): test");Assert(sim.AudioIssue&&sim.Failure==null,"audio problem does not disable video");
         sim.Receive("pair-pin-setup (step 3): client authentication failed");Assert(sim.Failure!=null,"pairing failure message");
         var fail=new AirReceiver(true,false);fail.Receive("SSM-DNS _raop._tcp 44000 5");Assert(!fail.Ready&&fail.Failure!=null,"discovery failure");
@@ -92,13 +111,20 @@ internal partial class Wizard {
                 w.StartAir();
                 for(int i=0;i<400&&w.air!=null&&!w.air.Ready;i++)Spin(100);
                 Console.WriteLine("receiver state: "+w.AirState()+" "+w.airFault);
-                Assert(w.air!=null&&w.air.Ready&&w.air.Alive,"real receiver registered both services");
+                Assert(w.air!=null&&w.air.Ready&&w.air.Alive,"receiver reports both services ready");
                 Assert(w.air.Pin.Length==4&&!w.AirReport().Contains(w.air.Name)&&!w.AirReport().Contains("验证码 "+w.air.Pin),"feedback omits PIN");
                 Assert(!w.air.Streaming,"listening does not imply connected");
                 Console.WriteLine("READY "+w.air.Name);Console.Out.Flush();
                 w.UpdateAir();
                 Assert(w.airName.Text==w.air.Name&&w.airCode.Text.Replace(" ","")==w.air.Pin,"name and pairing code shown only in local UI");
                 int pid=w.air.Client.Id;
+                if(pairing){
+                    PairCheck(w.air,"wrong");
+                    for(int i=0;i<20&&w.air!=null&&!w.air.PairRejected;i++)Spin(100);
+                    Assert(w.air!=null&&w.air.PairRejected&&w.air.Alive,"real rejection reaches diagnostics without stopping");
+                    PairCheck(w.air,"retry");
+                    Assert(w.air!=null&&!w.air.PairRejected&&!w.air.Streaming,"retry clears rejection without claiming video");
+                }
                 Spin(700);
                 w.StopAir();Spin(400);
                 Assert(w.air==null&&!Process.GetProcessesByName("uxplay").Any(q=>q.Id==pid),"receiver stopped");
@@ -106,6 +132,7 @@ internal partial class Wizard {
                 w.airSound=false;w.airSoftware=true;w.StartAir();
                 for(int i=0;i<400&&w.air!=null&&!w.air.Ready;i++)Spin(100);
                 Assert(w.air!=null&&w.air.Ready&&w.air.Alive,"reconnect with software decoding and no sound");
+                if(pairing)PairCheck(w.air,"restart");
             }finally{w.StopAir();}
         }
         w.win.Close();

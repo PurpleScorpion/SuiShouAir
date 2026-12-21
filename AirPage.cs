@@ -112,7 +112,7 @@ internal partial class Wizard {
     }
     string AirState(){
         return air==null?(airFault!=""?"需要检查":airMessage!=""?"已断开":"未开始"):
-            !air.Ready?"正在准备":air.Streaming?"正在镜像":air.VideoStarted?"正在显示":air.PairRequested?"等待验证":"等待连接";
+            !air.Ready?"正在准备":air.Streaming?"正在镜像":air.VideoStarted?"正在显示":air.PairRejected?"验证未通过":air.PairRequested?"等待验证":"等待连接";
     }
     async void CheckBluetooth(){
         if(btPending)return;
@@ -126,7 +126,7 @@ internal partial class Wizard {
     }
     string AirReport(){
         return "随手投屏 Air "+DisplayVersion+"\r\nWindows x64 / "+Environment.OSVersion.Version+
-            "\r\nUxPlay 1.73.7 · "+AirState()+" · "+(airSound?"声音开启":"静音")+" · "+(airSoftware?"软件解码":"自动解码")+
+            "\r\nUxPlay 1.73.7-pin1 · "+AirState()+" · "+(airSound?"声音开启":"静音")+" · "+(airSoftware?"软件解码":"自动解码")+
             "\r\n服务发现 "+(air!=null&&air.Ready?"已注册":"未注册")+" · 视频 "+(air!=null&&air.VideoStarted?"已收到":"未收到")+
             "\r\n蓝牙自检 "+btSummary+"\r\n"+airFault+airMessage+"\r\niPhone 型号 / iOS 版本 / 出现问题的步骤：";
     }
@@ -145,6 +145,7 @@ internal partial class Wizard {
         airStatus.Text=live?"画面已连接，请在手机上操作":ready?"选择此名称，按提示输入下方验证码":a==null?"无线接收画面与声音，无需安装手机 App":"正在解压并校验组件，请稍候";
         airTip.Text=airFault!=""?airFault:airMessage!=""?airMessage:live?
             (a.AudioIssue?"未能播放声音。请检查 Windows 默认音频设备。":"手机点「停止镜像」或在此结束。老板键隐藏窗口后声音仍会播放。"):
+            ready&&a.PairRejected?"验证未通过。请核对上方四位码后重试。若反复提示，请复制诊断信息。":
             ready?"找不到电脑？检查是否在同一局域网，避开访客 Wi-Fi，确认防火墙允许接收端。验证失败可停止后重试。":
             "只接收画面与声音，不支持反向控制。建议先用照片或自录视频测试，部分视频应用可能限制镜像。";
         airTip.Foreground=C(airFault!=""?"A34A1B":"486564");
